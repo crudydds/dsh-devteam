@@ -1,16 +1,18 @@
 #!/usr/bin/env node
 
 // src/cli/main.ts
-import fs12 from "node:fs";
-import path13 from "node:path";
+import fs16 from "node:fs";
+import path16 from "node:path";
+import { execFileSync as execFileSync3, spawn } from "node:child_process";
 
 // src/shared/config.ts
-import fs from "node:fs";
+import fs2 from "node:fs";
 import os2 from "node:os";
 import path2 from "node:path";
 import { fileURLToPath } from "node:url";
 
 // src/shared/platform.ts
+import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 function isInstalledInNodeModules(pkgRoot) {
@@ -49,12 +51,26 @@ function crossPlatformEnv(extra = {}, { platform = process.platform, baseEnv = p
   }
   return env;
 }
+function resolveDshSpawn(platform = process.platform) {
+  if (platform === "win32") {
+    return { command: "dsh.cmd", shell: true };
+  }
+  const macCandidates = [
+    "/opt/homebrew/bin/dsh",
+    "/usr/local/bin/dsh",
+    path.join(os.homedir(), ".local", "bin", "dsh")
+  ];
+  for (const c of macCandidates) {
+    if (fs.existsSync(c)) return { command: c, shell: false };
+  }
+  return { command: "dsh", shell: false };
+}
 
 // src/shared/config.ts
 function findPackageRoot(startDir) {
   let dir = path2.resolve(startDir);
   while (true) {
-    if (fs.existsSync(path2.join(dir, "package.json"))) return dir;
+    if (fs2.existsSync(path2.join(dir, "package.json"))) return dir;
     const parent = path2.dirname(dir);
     if (parent === dir) return path2.resolve(startDir, "..", "..");
     dir = parent;
@@ -80,8 +96,8 @@ function defaultConfigPath(home, pkgRoot = KIT_ROOT) {
   const inHome = path2.join(devteamDir(home), "config.json");
   if (isInstalledInNodeModules(pkgRoot)) return inHome;
   const localRepo = path2.join(pkgRoot, "devteam.json");
-  if (fs.existsSync(localRepo)) return localRepo;
-  if (fs.existsSync(inHome)) return inHome;
+  if (fs2.existsSync(localRepo)) return localRepo;
+  if (fs2.existsSync(inHome)) return inHome;
   return inHome;
 }
 var cached = {
@@ -95,16 +111,16 @@ function clearConfigCache() {
 function loadConfig({ file, home } = {}) {
   const target = file ? path2.resolve(expandHome(file)) : defaultConfigPath(home);
   let resolved = target;
-  if (!fs.existsSync(resolved)) {
+  if (!fs2.existsSync(resolved)) {
     const example = path2.join(KIT_ROOT, "devteam.example.json");
-    if (fs.existsSync(example)) resolved = example;
+    if (fs2.existsSync(example)) resolved = example;
     else throw new Error(`DevTeam config not found: ${target}`);
   }
-  const st = fs.statSync(resolved);
+  const st = fs2.statSync(resolved);
   if (cached.file === resolved && cached.mtimeMs === st.mtimeMs && cached.data) {
     return cached.data;
   }
-  const raw = JSON.parse(fs.readFileSync(resolved, "utf8"));
+  const raw = JSON.parse(fs2.readFileSync(resolved, "utf8"));
   const normalized = normalizeConfig(raw);
   cached = { file: resolved, mtimeMs: st.mtimeMs, data: normalized };
   return normalized;
@@ -116,10 +132,10 @@ function saveConfig(cfg, { file, home } = {}) {
 - ${errors.join("\n- ")}`);
   }
   const target = file ? path2.resolve(expandHome(file)) : defaultConfigPath(home);
-  fs.mkdirSync(path2.dirname(target), { recursive: true });
+  fs2.mkdirSync(path2.dirname(target), { recursive: true });
   const tmp = `${target}.tmp-${process.pid}-${Date.now()}`;
-  fs.writeFileSync(tmp, JSON.stringify(cfg, null, 2) + "\n", "utf8");
-  fs.renameSync(tmp, target);
+  fs2.writeFileSync(tmp, JSON.stringify(cfg, null, 2) + "\n", "utf8");
+  fs2.renameSync(tmp, target);
   clearConfigCache();
   return target;
 }
@@ -321,7 +337,7 @@ function readProfileProviders(cfg, home, profileOverride) {
     const file = path2.join(dshHome(home), "profiles", String(profileName), "cordis.patch.yml");
     let text;
     try {
-      text = fs.readFileSync(file, "utf8");
+      text = fs2.readFileSync(file, "utf8");
     } catch {
       continue;
     }
@@ -334,7 +350,7 @@ function readProfileAllowedModels(home, profile = "desktop") {
   const file = path2.join(dshHome(home), "profiles", profile, "cordis.patch.yml");
   let text;
   try {
-    text = fs.readFileSync(file, "utf8");
+    text = fs2.readFileSync(file, "utf8");
   } catch {
     return [];
   }
@@ -490,7 +506,7 @@ function channelCapabilities(cfg, home) {
 }
 
 // src/shared/state.ts
-import fs2 from "node:fs";
+import fs3 from "node:fs";
 import path3 from "node:path";
 var pad = (n) => String(n).padStart(2, "0");
 var FOREVER_UNTIL = "9999-12-31T23:59:59";
@@ -508,17 +524,17 @@ var quotaStatePath = (home) => path3.join(dshHome(home), "quota-state.json");
 var probeCachePath = (home) => path3.join(devteamDir(home), "probe-cache.json");
 function readJsonSafe(file, fallback) {
   try {
-    const parsed = JSON.parse(fs2.readFileSync(file, "utf8"));
+    const parsed = JSON.parse(fs3.readFileSync(file, "utf8"));
     return isObject(parsed) ? parsed : fallback;
   } catch {
     return fallback;
   }
 }
 function writeJsonAtomic(file, data) {
-  fs2.mkdirSync(path3.dirname(file), { recursive: true });
+  fs3.mkdirSync(path3.dirname(file), { recursive: true });
   const tmp = `${file}.tmp-${process.pid}-${Date.now()}`;
-  fs2.writeFileSync(tmp, JSON.stringify(data, null, 2) + "\n", "utf8");
-  fs2.renameSync(tmp, file);
+  fs3.writeFileSync(tmp, JSON.stringify(data, null, 2) + "\n", "utf8");
+  fs3.renameSync(tmp, file);
 }
 function loadQuotaState(home) {
   return readJsonSafe(quotaStatePath(home), {});
@@ -624,27 +640,27 @@ function saveProbeSnapshot(snapshot, home) {
 }
 
 // src/host/providers/registry.ts
-import fs8 from "node:fs";
+import fs9 from "node:fs";
 import path9 from "node:path";
 import { pathToFileURL } from "node:url";
 
 // src/host/analytics/forecast.ts
-import fs6 from "node:fs";
+import fs7 from "node:fs";
 import path7 from "node:path";
 
 // src/host/analytics/scanner.ts
-import fs5 from "node:fs";
+import fs6 from "node:fs";
 import path6 from "node:path";
 import zlib from "node:zlib";
 
 // src/shared/repo.ts
-import fs3 from "node:fs";
+import fs4 from "node:fs";
 import path4 from "node:path";
 function checkoutRoot(cwd) {
   if (!cwd) return null;
   let dir = path4.resolve(cwd);
   while (true) {
-    if (fs3.existsSync(path4.join(dir, ".git"))) return dir;
+    if (fs4.existsSync(path4.join(dir, ".git"))) return dir;
     const parent = path4.dirname(dir);
     if (parent === dir) return null;
     dir = parent;
@@ -660,9 +676,9 @@ function mainRepoRoot(cwd) {
   if (!root) return resolved;
   const gitDot = path4.join(root, ".git");
   try {
-    const stat = fs3.statSync(gitDot);
+    const stat = fs4.statSync(gitDot);
     if (stat.isFile()) {
-      const text = fs3.readFileSync(gitDot, "utf8");
+      const text = fs4.readFileSync(gitDot, "utf8");
       const gm = /^gitdir:\s*(.+)$/m.exec(text);
       if (gm) {
         const gitDir = path4.resolve(root, gm[1].trim()).replace(/\\/g, "/");
@@ -724,7 +740,7 @@ function parseTaskText(text) {
 }
 
 // src/host/runtime/identity.ts
-import fs4 from "node:fs";
+import fs5 from "node:fs";
 import path5 from "node:path";
 function attributionFile(home) {
   return path5.join(devteamDir(home), "attribution.jsonl");
@@ -734,7 +750,7 @@ function loadAttributionMap(home) {
   const map = /* @__PURE__ */ new Map();
   let text;
   try {
-    text = fs4.readFileSync(file, "utf8");
+    text = fs5.readFileSync(file, "utf8");
   } catch {
     return map;
   }
@@ -805,13 +821,13 @@ function resolvePool(cfg, provider, model, attrChannel, attrPool) {
 }
 function walkZstdSessions(root) {
   const out = /* @__PURE__ */ new Map();
-  if (!fs5.existsSync(root)) return out;
+  if (!fs6.existsSync(root)) return out;
   const stack = [root];
   while (stack.length) {
     const cur = stack.pop();
     let entries;
     try {
-      entries = fs5.readdirSync(cur, { withFileTypes: true });
+      entries = fs6.readdirSync(cur, { withFileTypes: true });
     } catch {
       continue;
     }
@@ -819,7 +835,7 @@ function walkZstdSessions(root) {
       const full = path6.join(cur, ent.name);
       if (ent.isDirectory()) {
         const zfile = path6.join(full, "session.v4.jsonl.zstd");
-        if (fs5.existsSync(zfile)) {
+        if (fs6.existsSync(zfile)) {
           out.set(ent.name, zfile);
         } else {
           stack.push(full);
@@ -832,7 +848,7 @@ function walkZstdSessions(root) {
 function loadLedgerCache(home) {
   const file = path6.join(devteamDir(home), "session-ledger-cache.json");
   try {
-    const parsed = JSON.parse(fs5.readFileSync(file, "utf8"));
+    const parsed = JSON.parse(fs6.readFileSync(file, "utf8"));
     if (parsed?.version === LEDGER_CACHE_VERSION && parsed.entries && typeof parsed.entries === "object") {
       return parsed;
     }
@@ -843,16 +859,16 @@ function loadLedgerCache(home) {
 function saveLedgerCache(cache, home) {
   const file = path6.join(devteamDir(home), "session-ledger-cache.json");
   try {
-    fs5.mkdirSync(path6.dirname(file), { recursive: true });
+    fs6.mkdirSync(path6.dirname(file), { recursive: true });
     const tmp = `${file}.tmp-${process.pid}-${Date.now()}`;
-    fs5.writeFileSync(tmp, JSON.stringify(cache), "utf8");
-    fs5.renameSync(tmp, file);
+    fs6.writeFileSync(tmp, JSON.stringify(cache), "utf8");
+    fs6.renameSync(tmp, file);
   } catch {
   }
 }
 function parseZstdSessionFile(file, fallbackSessionId, stat) {
-  const st = stat || fs5.statSync(file);
-  const buf = fs5.readFileSync(file);
+  const st = stat || fs6.statSync(file);
+  const buf = fs6.readFileSync(file);
   const offsets = [];
   for (let i = 0; i <= buf.length - 4; i++) {
     if (buf[i] === 40 && buf[i + 1] === 181 && buf[i + 2] === 47 && buf[i + 3] === 253) {
@@ -1004,13 +1020,13 @@ function scanSessions(cfg, { home } = {}) {
   const attrMap = loadAttributionMap(home);
   const projMap = /* @__PURE__ */ new Map();
   try {
-    for (const file of fs5.readdirSync(projDir)) {
+    for (const file of fs6.readdirSync(projDir)) {
       if (!file.endsWith(".json")) continue;
       const full = path6.join(projDir, file);
       try {
         projMap.set(file.replace(/\.json$/i, ""), {
-          stat: fs5.statSync(full),
-          parsed: JSON.parse(fs5.readFileSync(full, "utf8"))
+          stat: fs6.statSync(full),
+          parsed: JSON.parse(fs6.readFileSync(full, "utf8"))
         });
       } catch {
       }
@@ -1033,7 +1049,7 @@ function scanSessions(cfg, { home } = {}) {
     const zfile = zstdMap.get(sessionId);
     if (zfile) {
       try {
-        const st = fs5.statSync(zfile);
+        const st = fs6.statSync(zfile);
         const hit = cache.entries[sessionId];
         if (hit && hit.mtimeMs === st.mtimeMs && hit.size === st.size) {
           zsum = hit;
@@ -1308,7 +1324,7 @@ function balanceLedgerPath(home) {
 }
 function loadBalanceLedger(home) {
   try {
-    const parsed = JSON.parse(fs6.readFileSync(balanceLedgerPath(home), "utf8"));
+    const parsed = JSON.parse(fs7.readFileSync(balanceLedgerPath(home), "utf8"));
     return parsed && typeof parsed === "object" ? parsed : {};
   } catch {
     return {};
@@ -1334,10 +1350,10 @@ function recordBalanceSnapshots(snapshot, home, now = /* @__PURE__ */ new Date()
   if (dirty) {
     try {
       const file = balanceLedgerPath(home);
-      fs6.mkdirSync(path7.dirname(file), { recursive: true });
+      fs7.mkdirSync(path7.dirname(file), { recursive: true });
       const tmp = `${file}.tmp-${process.pid}-${Date.now()}`;
-      fs6.writeFileSync(tmp, JSON.stringify(ledger, null, 2) + "\n", "utf8");
-      fs6.renameSync(tmp, file);
+      fs7.writeFileSync(tmp, JSON.stringify(ledger, null, 2) + "\n", "utf8");
+      fs7.renameSync(tmp, file);
     } catch {
     }
   }
@@ -1874,7 +1890,7 @@ function buildUsageAnalytics(cfg, {
 }
 
 // src/host/providers/env.ts
-import fs7 from "node:fs";
+import fs8 from "node:fs";
 import path8 from "node:path";
 function stripQuotes(s) {
   const t = s.trim();
@@ -1894,7 +1910,7 @@ function readEnvFile(home) {
   for (const file of candidates) {
     let text;
     try {
-      text = fs7.readFileSync(file, "utf8");
+      text = fs8.readFileSync(file, "utf8");
     } catch {
       continue;
     }
@@ -1914,7 +1930,7 @@ function readDshCredentialsYaml(home) {
   const map = {};
   let text;
   try {
-    text = fs7.readFileSync(file, "utf8");
+    text = fs8.readFileSync(file, "utf8");
   } catch {
     return map;
   }
@@ -2765,10 +2781,10 @@ async function loadAdapters({ home } = {}) {
   const map = /* @__PURE__ */ new Map();
   for (const a of BUILTINS) map.set(a.id, { ...a, builtin: true });
   const dir = userProvidersDir(home);
-  if (fs8.existsSync(dir)) {
+  if (fs9.existsSync(dir)) {
     let entries = [];
     try {
-      entries = fs8.readdirSync(dir);
+      entries = fs9.readdirSync(dir);
     } catch {
       entries = [];
     }
@@ -2776,7 +2792,7 @@ async function loadAdapters({ home } = {}) {
       if (!/\.(?:js|mjs|ts|mts)$/.test(file) || file.endsWith(".d.ts")) continue;
       const full = path9.join(dir, file);
       try {
-        const stat = fs8.statSync(full);
+        const stat = fs9.statSync(full);
         const mod = await import(`${pathToFileURL(full).href}?t=${Math.trunc(stat.mtimeMs)}`);
         const adapter12 = mod?.default || mod;
         if (adapter12 && typeof adapter12.id === "string" && typeof adapter12.probeQuota === "function") {
@@ -3490,7 +3506,7 @@ function mergeDshIntoConfig(existing, { home, profile } = {}) {
 }
 
 // src/host/runtime/commands.ts
-import fs10 from "node:fs";
+import fs11 from "node:fs";
 import path11 from "node:path";
 import { execFileSync as execFileSync2 } from "node:child_process";
 
@@ -3538,7 +3554,7 @@ function budgetViewOf(state, { softContext = 12e4, hardContext = 18e4 } = {}) {
 }
 
 // src/host/runtime/handoff.ts
-import fs9 from "node:fs";
+import fs10 from "node:fs";
 import path10 from "node:path";
 import { execFileSync } from "node:child_process";
 function gitOut(cwd, args2, maxChars = 4e3) {
@@ -3551,7 +3567,7 @@ function gitOut(cwd, args2, maxChars = 4e3) {
 }
 function readSmall(file, maxChars = 3e3) {
   try {
-    const raw = fs9.readFileSync(file, "utf8").trim();
+    const raw = fs10.readFileSync(file, "utf8").trim();
     return raw.length > maxChars ? raw.slice(0, maxChars) + "\n\u2026\uFF08\u5DF2\u622A\u65AD\uFF09" : raw;
   } catch {
     return "";
@@ -3572,7 +3588,7 @@ function generateHandoffSnapshot({
   const tasksDir = path10.join(repoRoot, "tasks");
   const openTasks = [];
   try {
-    for (const f of fs9.readdirSync(tasksDir)) {
+    for (const f of fs10.readdirSync(tasksDir)) {
       if (!/^T-[A-Za-z0-9_-]+\.md$/i.test(f) || f.toUpperCase().includes("TEMPLATE")) continue;
       const id = f.replace(/\.md$/i, "");
       const meta = parseTaskText(readSmall(path10.join(tasksDir, f), 2e3));
@@ -3601,14 +3617,14 @@ function generateHandoffSnapshot({
   if (!note.trim() && !nextSteps.length) lines.push("- [ ] \u5728\u65B0\u4F1A\u8BDD\u4E2D\u7EE7\u7EED\u5F53\u524D\u6700\u9AD8\u4F18\u5148\u7EA7\u4EFB\u52A1");
   const content = lines.join("\n") + "\n";
   const file = path10.join(repoRoot, "docs", "STATUS.md");
-  fs9.mkdirSync(path10.dirname(file), { recursive: true });
-  fs9.writeFileSync(file, content, "utf8");
+  fs10.mkdirSync(path10.dirname(file), { recursive: true });
+  fs10.writeFileSync(file, content, "utf8");
   return { file, content, repoRoot };
 }
 function buildCleanRelayPack({ workspacePath, taskId }) {
   const repoRoot = mainRepoRoot(workspacePath) || path10.resolve(workspacePath);
   const wt = path10.join(repoRoot, ".agents", "worktrees", taskId);
-  const targetDir = fs9.existsSync(wt) ? wt : repoRoot;
+  const targetDir = fs10.existsSync(wt) ? wt : repoRoot;
   const branch = `task/${taskId}`;
   const taskText = readSmall(path10.join(targetDir, "tasks", `${taskId}.md`), 2600) || readSmall(path10.join(repoRoot, "tasks", `${taskId}.md`), 2600);
   const receiptText = readSmall(path10.join(targetDir, "tasks", `${taskId}.receipt.md`), 1500) || readSmall(path10.join(repoRoot, "tasks", `${taskId}.receipt.md`), 1500);
@@ -3642,6 +3658,76 @@ function buildCleanRelayPack({ workspacePath, taskId }) {
     estimatedTokens: Math.round(prompt.length / 3),
     prompt
   };
+}
+function createTaskSheet({
+  workspacePath,
+  taskId,
+  title,
+  role = "backend",
+  risk = "low",
+  workflowMode = "standard",
+  allow = ["src/**", "test/**"],
+  verify = ["make verify-fast"],
+  goal = ""
+}) {
+  const repoRoot = mainRepoRoot(workspacePath) || path10.resolve(workspacePath);
+  const dir = path10.join(repoRoot, "tasks");
+  fs10.mkdirSync(dir, { recursive: true });
+  let id = taskId?.trim();
+  if (!id) {
+    let maxNum = 0;
+    for (const f of fs10.readdirSync(dir)) {
+      const m = /^T-(\d+)\.md$/i.exec(f);
+      if (m) maxNum = Math.max(maxNum, Number(m[1]));
+    }
+    id = `T-${String(maxNum + 1).padStart(3, "0")}`;
+  }
+  const file = path10.join(dir, `${id}.md`);
+  if (fs10.existsSync(file)) throw new Error(`\u4EFB\u52A1\u5355\u5DF2\u5B58\u5728\uFF1Atasks/${id}.md`);
+  const content = [
+    "---",
+    `id: ${id}`,
+    `title: "${title.replace(/"/g, '\\"')}"`,
+    `role: ${role}`,
+    `risk: ${risk}`,
+    `workflow: ${workflowMode}`,
+    `allow: [${allow.map((a) => `"${a}"`).join(", ")}]`,
+    "deny: []",
+    `verify: [${verify.map((v) => `"${v}"`).join(", ")}]`,
+    "---",
+    "",
+    `# ${id} ${title}`,
+    "",
+    "## \u76EE\u6807",
+    goal.trim() || title,
+    "",
+    "## \u9A8C\u6536\u6807\u51C6",
+    "- [ ] \u6838\u5FC3\u5B9E\u73B0\u5B8C\u6210\u5E76\u8986\u76D6\u8FB9\u754C\u60C5\u51B5",
+    "- [ ] \u9A8C\u6536\u547D\u4EE4\u5168\u90E8\u901A\u8FC7",
+    ""
+  ].join("\n");
+  fs10.writeFileSync(file, content, "utf8");
+  return { id, file, title, role };
+}
+function mergeTaskBranch({ workspacePath, taskId }) {
+  const repoRoot = mainRepoRoot(workspacePath) || path10.resolve(workspacePath);
+  const branch = `task/${taskId}`;
+  const dirty = gitOut(repoRoot, ["status", "--porcelain"]);
+  if (dirty) {
+    throw new Error("\u4E3B\u4ED3\u5E93\u5B58\u5728\u672A\u63D0\u4EA4\u6539\u52A8\uFF0C\u8BF7\u5148\u63D0\u4EA4\u6216\u6682\u5B58\u540E\u518D\u5408\u5E76\u3002");
+  }
+  const exists = gitOut(repoRoot, ["rev-parse", "--verify", "-q", `refs/heads/${branch}`]);
+  if (!exists) {
+    throw new Error(`\u627E\u4E0D\u5230\u5206\u652F ${branch}`);
+  }
+  execFileSync("git", ["-C", repoRoot, "merge", "--no-ff", branch, "-m", `\u5408\u5E76 ${taskId}`], {
+    encoding: "utf8",
+    timeout: 15e3,
+    windowsHide: true,
+    env: crossPlatformEnv()
+  });
+  const head = gitOut(repoRoot, ["rev-parse", "--short", "HEAD"]);
+  return { ok: true, branch, commit: head, message: `\u5DF2\u5C06 ${branch} \u5408\u5E76\u81F3\u5F53\u524D\u4E3B\u5206\u652F\uFF08${head}\uFF09` };
 }
 
 // src/host/runtime/mode.ts
@@ -3750,9 +3836,9 @@ ${pack.prompt}`;
     for (const rel of ["AGENTS.md", "Makefile", ".devteam.yml", "tasks/TEMPLATE.md", "tasks/TEMPLATE.receipt.md"]) {
       const src = path11.join(tplRoot, rel);
       const dst = path11.join(root, rel);
-      if (!fs10.existsSync(src) || fs10.existsSync(dst)) continue;
-      fs10.mkdirSync(path11.dirname(dst), { recursive: true });
-      fs10.copyFileSync(src, dst);
+      if (!fs11.existsSync(src) || fs11.existsSync(dst)) continue;
+      fs11.mkdirSync(path11.dirname(dst), { recursive: true });
+      fs11.copyFileSync(src, dst);
       created.push(rel);
     }
     return created.length ? `\u5DF2\u521D\u59CB\u5316\u9879\u76EE\u6A21\u677F\uFF1A
@@ -3764,9 +3850,9 @@ ${created.map((f) => `- ${f}`).join("\n")}` : "\u6A21\u677F\u6587\u4EF6\u5747\u5
     const title = parts.slice(2).join(" ") || id;
     const root = checkoutRoot(cwd) || cwd;
     const dst = path11.join(root, "tasks", `${id}.md`);
-    if (fs10.existsSync(dst)) return `\u4EFB\u52A1\u5355\u5DF2\u5B58\u5728\uFF1Atasks/${id}.md`;
-    const tplPath = fs10.existsSync(path11.join(root, "tasks", "TEMPLATE.md")) ? path11.join(root, "tasks", "TEMPLATE.md") : path11.join(KIT_ROOT, "templates", "project", "tasks", "TEMPLATE.md");
-    let body = fs10.existsSync(tplPath) ? fs10.readFileSync(tplPath, "utf8") : `---
+    if (fs11.existsSync(dst)) return `\u4EFB\u52A1\u5355\u5DF2\u5B58\u5728\uFF1Atasks/${id}.md`;
+    const tplPath = fs11.existsSync(path11.join(root, "tasks", "TEMPLATE.md")) ? path11.join(root, "tasks", "TEMPLATE.md") : path11.join(KIT_ROOT, "templates", "project", "tasks", "TEMPLATE.md");
+    let body = fs11.existsSync(tplPath) ? fs11.readFileSync(tplPath, "utf8") : `---
 id: ${id}
 title: "${title}"
 role: backend
@@ -3778,8 +3864,8 @@ verify: ["make verify-fast"]
 # ${id} ${title}
 `;
     body = body.replaceAll("T-NNN", id).replaceAll("<\u4EFB\u52A1\u6807\u9898>", title);
-    fs10.mkdirSync(path11.dirname(dst), { recursive: true });
-    fs10.writeFileSync(dst, body, "utf8");
+    fs11.mkdirSync(path11.dirname(dst), { recursive: true });
+    fs11.writeFileSync(dst, body, "utf8");
     return `\u5DF2\u521B\u5EFA\u4EFB\u52A1\u5355\uFF1Atasks/${id}.md\uFF08\u8BF7\u8865\u5168 allow/\u9A8C\u6536\u6807\u51C6\u5E76\u63D0\u4EA4\u5230 main \u518D\u5EFA worktree\uFF09\u3002`;
   }
   if (sub === "worktree") {
@@ -3788,8 +3874,8 @@ verify: ["make verify-fast"]
     const root = checkoutRoot(cwd);
     if (!root) return "\u5F53\u524D\u76EE\u5F55\u4E0D\u662F git \u4ED3\u5E93\u3002";
     const wt = path11.join(root, ".agents", "worktrees", id);
-    if (fs10.existsSync(wt)) return `worktree \u5DF2\u5B58\u5728\uFF1A${wt}`;
-    fs10.mkdirSync(path11.dirname(wt), { recursive: true });
+    if (fs11.existsSync(wt)) return `worktree \u5DF2\u5B58\u5728\uFF1A${wt}`;
+    fs11.mkdirSync(path11.dirname(wt), { recursive: true });
     const branch = `task/${id}`;
     try {
       execFileSync2("git", ["-C", root, "worktree", "add", "-b", branch, wt, "HEAD"], { stdio: "pipe", windowsHide: true, env: crossPlatformEnv() });
@@ -3803,9 +3889,557 @@ verify: ["make verify-fast"]
 ${HELP}`;
 }
 
-// src/cli/setup.ts
-import fs11 from "node:fs";
+// src/host/runtime/live-runs.ts
+import fs12 from "node:fs";
 import path12 from "node:path";
+import { randomUUID } from "node:crypto";
+var MAX_EVENTS = 16;
+var RETAIN_FINISHED_MS = 2 * 36e5;
+function liveRunsPath(home) {
+  return path12.join(devteamDir(home), "live-runs.json");
+}
+function isPidAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return err?.code === "EPERM";
+  }
+}
+function loadLiveRuns(home, { checkPids = true, nowMs = Date.now() } = {}) {
+  let runs = [];
+  try {
+    const parsed = JSON.parse(fs12.readFileSync(liveRunsPath(home), "utf8"));
+    if (Array.isArray(parsed?.runs)) runs = parsed.runs;
+  } catch {
+    return [];
+  }
+  let dirty = false;
+  const kept = [];
+  for (const r of runs) {
+    if (r.status === "running" && checkPids && !isPidAlive(r.pid)) {
+      const age = nowMs - new Date(r.updatedAt || r.startedAt).getTime();
+      if (age > 15e3) {
+        r.status = "failed";
+        r.finishedAt = new Date(nowMs).toISOString();
+        r.currentAction = "\u8FDB\u7A0B\u5DF2\u7ED3\u675F";
+        dirty = true;
+      }
+    }
+    if (r.status !== "running") {
+      const finMs = new Date(r.finishedAt || r.updatedAt || r.startedAt).getTime();
+      if (Number.isFinite(finMs) && nowMs - finMs > RETAIN_FINISHED_MS) {
+        dirty = true;
+        continue;
+      }
+    }
+    kept.push(r);
+  }
+  kept.sort((a, b) => {
+    if (a.status === "running" && b.status !== "running") return -1;
+    if (b.status === "running" && a.status !== "running") return 1;
+    return String(b.updatedAt).localeCompare(String(a.updatedAt));
+  });
+  if (dirty) saveLiveRuns(kept, home);
+  return kept;
+}
+function saveLiveRuns(runs, home) {
+  const file = liveRunsPath(home);
+  try {
+    fs12.mkdirSync(path12.dirname(file), { recursive: true });
+    const tmp = `${file}.tmp-${process.pid}-${Date.now()}`;
+    fs12.writeFileSync(tmp, JSON.stringify({ updatedAt: (/* @__PURE__ */ new Date()).toISOString(), runs: runs.slice(0, 30) }, null, 2) + "\n", "utf8");
+    fs12.renameSync(tmp, file);
+  } catch {
+  }
+}
+function upsertLiveRun(run, home) {
+  const runs = loadLiveRuns(home, { checkPids: false });
+  const idx = runs.findIndex((r) => r.id === run.id);
+  if (idx >= 0) runs[idx] = run;
+  else runs.unshift(run);
+  saveLiveRuns(runs, home);
+}
+function killLiveRun(runId, home) {
+  const runs = loadLiveRuns(home, { checkPids: false });
+  const target = runs.find((r) => r.id === runId);
+  if (!target) return { ok: false, message: `\u627E\u4E0D\u5230\u8FD0\u884C\u8BB0\u5F55\uFF1A${runId}` };
+  if (target.status !== "running") return { ok: true, message: "\u8BE5\u4EFB\u52A1\u5DF2\u7ED3\u675F" };
+  try {
+    if (target.pid > 0 && isPidAlive(target.pid)) {
+      process.kill(target.pid, "SIGTERM");
+    }
+  } catch (e) {
+    return { ok: false, message: `\u7EC8\u6B62\u8FDB\u7A0B ${target.pid} \u5931\u8D25\uFF1A${e.message}` };
+  }
+  target.status = "stopped";
+  target.finishedAt = (/* @__PURE__ */ new Date()).toISOString();
+  target.updatedAt = target.finishedAt;
+  target.currentAction = "\u5DF2\u7531\u7528\u6237\u624B\u52A8\u505C\u6B62";
+  saveLiveRuns(runs, home);
+  return { ok: true, message: `\u5DF2\u505C\u6B62\u5B50\u4EE3\u7406 ${target.taskId || target.role} (PID ${target.pid})` };
+}
+function formatToolAction(tool, input) {
+  const t = String(tool || "tool");
+  const inp = input && typeof input === "object" ? input : {};
+  const target = inp.file_path || inp.path || inp.pattern || inp.query || inp.url || inp.directory;
+  if (typeof target === "string" && target.trim()) {
+    const short = target.trim().length > 68 ? "\u2026" + target.trim().slice(-65) : target.trim();
+    return `${t} ${short}`;
+  }
+  const cmd2 = inp.command || inp.cmd;
+  if (typeof cmd2 === "string" && cmd2.trim()) {
+    const short = cmd2.trim().replace(/\s+/g, " ");
+    return `${t}: ${short.length > 70 ? short.slice(0, 67) + "\u2026" : short}`;
+  }
+  if (typeof inp.prompt === "string" && inp.prompt.trim()) {
+    const short = inp.prompt.trim().replace(/\s+/g, " ");
+    return `\u59D4\u6D3E ${t}: ${short.length > 54 ? short.slice(0, 51) + "\u2026" : short}`;
+  }
+  return t;
+}
+var fmtClock = (d = /* @__PURE__ */ new Date()) => `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}:${String(d.getSeconds()).padStart(2, "0")}`;
+function createNdjsonEventTracker({
+  id = randomUUID().slice(0, 8),
+  source = "antigravity",
+  pid,
+  workspacePath,
+  workspaceTitle,
+  taskId = null,
+  role = "backend",
+  home,
+  onProgress
+}) {
+  const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+  const run = {
+    id,
+    source,
+    sessionId: null,
+    pid,
+    workspacePath,
+    workspaceTitle: workspaceTitle || path12.basename(workspacePath),
+    taskId,
+    role,
+    status: "running",
+    step: 0,
+    turn: 0,
+    promptTokens: 0,
+    totalTokens: 0,
+    currentAction: "\u542F\u52A8 DSH Subagent\u2026",
+    recentEvents: [{ at: nowIso, step: 0, kind: "step", text: "\u542F\u52A8 DSH Subagent\u2026" }],
+    startedAt: nowIso,
+    updatedAt: nowIso
+  };
+  upsertLiveRun(run, home);
+  let buf = "";
+  let finalText = "";
+  let lastWriteMs = 0;
+  const pushEvent = (kind, text, forcePersist = false) => {
+    const at = (/* @__PURE__ */ new Date()).toISOString();
+    run.updatedAt = at;
+    run.currentAction = text;
+    run.recentEvents = [...run.recentEvents.slice(-(MAX_EVENTS - 1)), { at, step: run.step, kind, text }];
+    const now = Date.now();
+    if (forcePersist || now - lastWriteMs >= 350) {
+      lastWriteMs = now;
+      upsertLiveRun(run, home);
+    }
+    const tag = `[${fmtClock()}] [${taskId || role}${run.step ? ` #${run.step}` : ""}]`;
+    onProgress?.(`${tag} ${text}`);
+  };
+  const handleLine = (line) => {
+    const trimmed = line.trim();
+    if (!trimmed) return;
+    if (!trimmed.startsWith("{")) return;
+    let ev;
+    try {
+      ev = JSON.parse(trimmed);
+    } catch {
+      return;
+    }
+    if (ev.type === "session") {
+      if (ev.sessionId) run.sessionId = String(ev.sessionId);
+      upsertLiveRun(run, home);
+    } else if (ev.type === "status") {
+      if (ev.phase === "turn_start") {
+        run.turn = Number(ev.turn) || run.turn + 1;
+      } else if (ev.phase === "step_start") {
+        run.step = Number(ev.step) || run.step + 1;
+        run.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+        run.currentAction = `\u7B2C ${run.step} \u6B65\u63A8\u7406\u4E2D\u2026`;
+        upsertLiveRun(run, home);
+      } else if (ev.phase === "step_end" && ev.usage) {
+        const u = ev.usage;
+        const prompt = (Number(u.inputTokens) || 0) + (Number(u.cacheReadTokens) || 0) + (Number(u.cacheWriteTokens) || 0);
+        const tot = Number(u.totalTokens) || prompt + (Number(u.outputTokens) || 0);
+        if (prompt > 0) run.promptTokens = prompt;
+        run.totalTokens += tot;
+        run.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+        upsertLiveRun(run, home);
+      }
+    } else if (ev.type === "tool_call") {
+      const desc = formatToolAction(ev.tool, ev.input);
+      pushEvent("tool", desc, true);
+    } else if (ev.type === "tool_result" && ev.status && ev.status !== "completed") {
+      pushEvent("result", `\u5DE5\u5177\u8FD4\u56DE\u5F02\u5E38\uFF1A${ev.status}`, true);
+    } else if (ev.type === "text" && typeof ev.text === "string" && ev.text.trim()) {
+      finalText = ev.text;
+    } else if (ev.type === "final") {
+      if (typeof ev.text === "string" && ev.text.trim()) finalText = ev.text;
+      if (ev.sessionId) run.sessionId = String(ev.sessionId);
+    }
+  };
+  return {
+    id,
+    getRun: () => run,
+    getFinalText: () => finalText,
+    feed(chunk) {
+      buf += String(chunk);
+      let idx;
+      while ((idx = buf.indexOf("\n")) !== -1) {
+        const line = buf.slice(0, idx);
+        buf = buf.slice(idx + 1);
+        handleLine(line);
+      }
+    },
+    finish(exitCode, fallbackSummary = "") {
+      if (buf.trim()) handleLine(buf);
+      buf = "";
+      const finishedAt = (/* @__PURE__ */ new Date()).toISOString();
+      run.exitCode = exitCode;
+      run.finishedAt = finishedAt;
+      run.updatedAt = finishedAt;
+      if (run.status === "running") {
+        run.status = exitCode === 0 ? "done" : "failed";
+      }
+      const summary = (finalText || fallbackSummary || (exitCode === 0 ? "\u6267\u884C\u5B8C\u6210" : `\u9000\u51FA\u7801 ${exitCode}`)).trim().slice(0, 500);
+      run.summary = summary;
+      run.currentAction = run.status === "done" ? `\u5DF2\u5B8C\u6210\uFF08${run.step} \u6B65 \xB7 ${Math.round(run.promptTokens / 1e3)}K\uFF09` : `\u7ED3\u675F\uFF08exit=${exitCode}\uFF09`;
+      run.recentEvents = [
+        ...run.recentEvents.slice(-(MAX_EVENTS - 1)),
+        { at: finishedAt, step: run.step, kind: exitCode === 0 ? "done" : "error", text: run.currentAction }
+      ];
+      upsertLiveRun(run, home);
+      onProgress?.(`[${fmtClock()}] [${taskId || role}] ${run.currentAction}`);
+      return { run, finalText: finalText || fallbackSummary };
+    }
+  };
+}
+
+// src/host/runtime/nightly.ts
+import fs13 from "node:fs";
+import path13 from "node:path";
+import { randomUUID as randomUUID2 } from "node:crypto";
+function nightlyQueuePath(home) {
+  return path13.join(devteamDir(home), "nightly-queue.json");
+}
+function loadNightlyQueue(home) {
+  try {
+    const data = JSON.parse(fs13.readFileSync(nightlyQueuePath(home), "utf8"));
+    return Array.isArray(data?.jobs) ? data.jobs : [];
+  } catch {
+    return [];
+  }
+}
+function saveNightlyQueue(jobs, home) {
+  const file = nightlyQueuePath(home);
+  fs13.mkdirSync(path13.dirname(file), { recursive: true });
+  const tmp = `${file}.tmp-${process.pid}-${Date.now()}`;
+  fs13.writeFileSync(tmp, JSON.stringify({ updatedAt: fmtLocal(), jobs }, null, 2) + "\n", "utf8");
+  fs13.renameSync(tmp, file);
+}
+function enqueueNightlyJob({ workspacePath, workspaceTitle, taskId, title, role = "backend", priority = 10, home }) {
+  const jobs = loadNightlyQueue(home);
+  const existing = jobs.find((j) => j.workspacePath === workspacePath && j.taskId === taskId && (j.status === "queued" || j.status === "running"));
+  if (existing) return existing;
+  const job = {
+    id: randomUUID2().slice(0, 8),
+    workspacePath,
+    workspaceTitle,
+    taskId,
+    title,
+    role,
+    priority,
+    status: "queued",
+    enqueuedAt: (/* @__PURE__ */ new Date()).toISOString()
+  };
+  jobs.push(job);
+  jobs.sort((a, b) => a.priority - b.priority || a.enqueuedAt.localeCompare(b.enqueuedAt));
+  saveNightlyQueue(jobs, home);
+  return job;
+}
+
+// src/host/runtime/skill-installer.ts
+import fs14 from "node:fs";
+import os3 from "node:os";
+import path14 from "node:path";
+var SKILL_VERSION = "2.5.7";
+var TARGETS = [
+  {
+    id: "antigravity",
+    name: "Antigravity",
+    tagline: "Google Antigravity \u5168\u5C40\u6280\u80FD\uFF08~/.gemini/config/skills/dsh-devteam\uFF09",
+    detectDir: (h) => path14.join(h, ".gemini"),
+    skillDir: (h) => path14.join(h, ".gemini", "config", "skills", "dsh-devteam")
+  },
+  {
+    id: "claude-code",
+    name: "Claude Code",
+    tagline: "Anthropic Claude Code \u5168\u5C40\u6280\u80FD\uFF08~/.claude/skills/dsh-devteam\uFF09",
+    detectDir: (h) => path14.join(h, ".claude"),
+    skillDir: (h) => path14.join(h, ".claude", "skills", "dsh-devteam")
+  },
+  {
+    id: "codex",
+    name: "OpenAI Codex",
+    tagline: "OpenAI Codex CLI \u5168\u5C40\u6280\u80FD\uFF08~/.codex/skills/dsh-devteam\uFF09",
+    detectDir: (h) => path14.join(h, ".codex"),
+    skillDir: (h) => path14.join(h, ".codex", "skills", "dsh-devteam")
+  }
+];
+var posixPath = (p) => p.replace(/\\/g, "/");
+function readInstalledVersion(skillDir) {
+  try {
+    const raw = fs14.readFileSync(path14.join(skillDir, "SKILL.md"), "utf8");
+    const m = /^devteam-skill-version:\s*([0-9.]+)/m.exec(raw);
+    return m ? m[1] : "installed";
+  } catch {
+    return null;
+  }
+}
+function getSkillStatuses({ userHome = os3.homedir() } = {}) {
+  const cliPath = path14.join(KIT_ROOT, "dist", "bin", "devteam.mjs");
+  const targets = TARGETS.map((t) => {
+    const dir = t.skillDir(userHome);
+    const skillFile = path14.join(dir, "SKILL.md");
+    const installed = fs14.existsSync(skillFile);
+    return {
+      id: t.id,
+      name: t.name,
+      tagline: t.tagline,
+      detected: fs14.existsSync(t.detectDir(userHome)),
+      installed,
+      version: installed ? readInstalledVersion(dir) : null,
+      skillDir: dir,
+      skillFile
+    };
+  });
+  return { skillVersion: SKILL_VERSION, cliPath, targets };
+}
+function buildSkillMarkdown(target, scriptPosixPath) {
+  return `---
+name: dsh-devteam
+description: >-
+  Orchestrate DeepSeek Harness (DSH) and the local dsh-devteam multi-model plugin
+  (GLM, MiniMax, OpenCode Go, DeepSeek, OpenRouter, Kimi, etc.) from ${target.name}.
+  Use when the user wants ${target.name} to act as architect/lead/reviewer while delegating
+  scoped coding, refactoring, tests, cross-vendor review, or overnight batch tasks to DSH
+  via \`dsh headless --json\`, with live step-by-step progress visible in the DSH DevTeam Cockpit.
+devteam-skill-version: ${SKILL_VERSION}
+---
+
+# DSH DevTeam Orchestrator (${target.name} \xD7 DSH)
+
+Act as **Architect / Lead / Reviewer** (decomposition, micro-specs, diff review, integration),
+and delegate scoped coding, testing, and cross-vendor review to **DSH (\`dsh --profile headless --json\`)**
+backed by the user's local subscription pools and DevTeam budget guardrails.
+
+Helper script (zero external dependencies, cross-platform macOS & Windows):
+\`node "${scriptPosixPath}" <command>\`
+
+## Standard Workflow
+
+### 1. Check Live Subscription Quotas
+\`\`\`bash
+node "${scriptPosixPath}" quota
+\`\`\`
+Optionally refresh DSH routes if pool quotas shifted:
+\`\`\`bash
+node "${scriptPosixPath}" sync-routes
+\`\`\`
+
+### 2. Create a Crisp Task Sheet (\`tasks/T-NNN.md\`)
+Never send vague one-liners to DSH. Define explicit \`allow\` globs and \`verify\` commands (see [references/task-template.md](./references/task-template.md)):
+\`\`\`bash
+node "${scriptPosixPath}" create-task \\
+  --cwd "<repo_abs_path>" \\
+  --title "Implement feature X" \\
+  --role backend \\
+  --allow "src/**,test/**" \\
+  --verify "npm test" \\
+  --goal "Concise spec and edge cases"
+\`\`\`
+Roles: \`backend\`, \`backend_senior\`, \`frontend\`, \`frontend_quick\`, \`review\`, \`scout\`, \`verifier\`, \`architect\`.
+
+### 3. Dispatch to DSH Headless (with Live Cockpit Streaming)
+\`\`\`bash
+# Isolated git worktree coding task (branch task/T-NNN)
+node "${scriptPosixPath}" dispatch \\
+  --cwd "<repo_abs_path>" \\
+  --task T-001 \\
+  --role backend \\
+  --worktree
+
+# Readonly review / scout / verification task
+node "${scriptPosixPath}" dispatch \\
+  --cwd "<repo_abs_path>" \\
+  --role review \\
+  --readonly \\
+  --prompt "Review git diff main...task/T-001 for bugs, security issues, and missing tests."
+\`\`\`
+Live visibility:
+- Streams step & tool-call progress lines to \`stderr\` in real time.
+- Simultaneously writes telemetry to \`~/.dsh/devteam/live-runs.json\` so the user can watch live in **DSH Desktop \u2192 DevTeam \u2192 \u9879\u76EE\u9A7E\u9A76\u8231** (with a one-click Stop button).
+- Check or stop running workers anytime:
+  \`\`\`bash
+  node "${scriptPosixPath}" runs
+  node "${scriptPosixPath}" kill --id <runId>
+  \`\`\`
+
+### 4. Review, Clean Relay Rework, and Merge
+1. Inspect \`git -C "<repo>" diff --stat main...task/T-001\` and \`tasks/T-001.receipt.md\`.
+2. If rework is needed, generate a compact ~3\u20135K Clean Relay prompt instead of resuming a bloated session:
+   \`\`\`bash
+   node "${scriptPosixPath}" relay --cwd "<repo_abs_path>" --task T-001
+   \`\`\`
+3. Merge cleanly into \`main\`:
+   \`\`\`bash
+   node "${scriptPosixPath}" merge --cwd "<repo_abs_path>" --task T-001
+   \`\`\`
+
+### 5. Sync Project Progress to DSH Cockpit & Nightly Queue
+\`\`\`bash
+node "${scriptPosixPath}" handoff --cwd "<repo_abs_path>" --note "Completed T-001; next: T-002"
+node "${scriptPosixPath}" enqueue-nightly --cwd "<repo_abs_path>" --task T-002 --role backend
+\`\`\`
+
+## Guardrails
+- Always use \`--worktree\` for non-trivial edits so parallel DSH workers never collide on files.
+- Ensure the target repo has at least one git commit before using \`--worktree\`.
+- Never bypass user quotas, spend modes, or credentials \u2014 always dispatch through DSH's configured providers.
+`;
+}
+function buildDispatchWrapperScript(installedCliPath) {
+  const safeCli = posixPath(installedCliPath);
+  return `#!/usr/bin/env node
+// Auto-generated by dsh-devteam v${SKILL_VERSION} Skill Installer (cross-platform macOS / Windows / Linux).
+// Delegates cleanly to the installed \`dsh-devteam\` CLI bundle (zero external dependencies).
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+
+const INSTALLED_CLI = ${JSON.stringify(safeCli)};
+
+function resolveDevteamCli() {
+  const dshHome = process.env.DSH_HOME || path.join(os.homedir(), '.dsh');
+  const candidates = [
+    process.env.DEVTEAM_CLI,
+    process.env.DEVTEAM_ROOT ? path.join(process.env.DEVTEAM_ROOT, 'dist', 'bin', 'devteam.mjs') : null,
+    INSTALLED_CLI,
+    path.join(dshHome, 'profiles', 'desktop', 'node_modules', 'dsh-devteam', 'dist', 'bin', 'devteam.mjs'),
+    path.join(dshHome, 'profiles', 'web', 'node_modules', 'dsh-devteam', 'dist', 'bin', 'devteam.mjs'),
+    path.join(dshHome, 'profiles', 'headless', 'node_modules', 'dsh-devteam', 'dist', 'bin', 'devteam.mjs'),
+  ].filter(Boolean);
+
+  for (const c of candidates) {
+    if (fs.existsSync(c)) return c;
+  }
+  console.error('[dsh-devteam] Could not locate installed dsh-devteam CLI. Please reinstall dsh-devteam in DSH or set DEVTEAM_ROOT.');
+  process.exit(1);
+}
+
+const cli = resolveDevteamCli();
+const res = spawnSync(process.execPath, [cli, ...process.argv.slice(2)], {
+  stdio: 'inherit',
+  windowsHide: true,
+});
+process.exit(res.status ?? 1);
+`;
+}
+var TASK_TEMPLATE_MD = `# Task Sheet & Project Config Reference
+
+## Minimal \`tasks/T-NNN.md\`
+
+\`\`\`markdown
+---
+id: T-001
+title: "Implement feature X"
+role: backend
+risk: low
+workflow: standard
+allow: ["src/feature/**", "test/feature/**"]
+deny: ["package.json"]
+verify: ["npm test"]
+---
+
+# T-001 Implement feature X
+
+## \u76EE\u6807
+Clear functional outcome and edge cases.
+
+## \u5FAE\u89C4\u683C\uFF08Micro-Spec\uFF09
+- Input/Output contract or API shape
+- Key files to create/edit
+- Error handling requirements
+
+## \u9A8C\u6536\u6807\u51C6
+- [ ] Core logic implemented within \`allow\` scope
+- [ ] Unit tests added and passing
+- [ ] Write \`tasks/T-001.receipt.md\` with \`\u72B6\u6001: \u5B8C\u6210\` and verification summary
+\`\`\`
+
+## Optional Project-Local \`.devteam.yml\`
+
+\`\`\`yaml
+# workflowMode: fast | standard | strict
+workflowMode: standard
+leadWritable:
+  - docs/**
+  - tasks/**
+  - README.md
+\`\`\`
+`;
+function installSkill(targetId, { userHome = os3.homedir(), cliPath } = {}) {
+  const target = TARGETS.find((t) => t.id === targetId);
+  if (!target) throw new Error(`\u672A\u77E5\u76EE\u6807\u5BA2\u6237\u7AEF\uFF1A${targetId}`);
+  const dir = target.skillDir(userHome);
+  const scriptsDir = path14.join(dir, "scripts");
+  const refsDir = path14.join(dir, "references");
+  fs14.mkdirSync(scriptsDir, { recursive: true });
+  fs14.mkdirSync(refsDir, { recursive: true });
+  const scriptFile = path14.join(scriptsDir, "dispatch-dsh.mjs");
+  const resolvedCli = cliPath || path14.join(KIT_ROOT, "dist", "bin", "devteam.mjs");
+  fs14.writeFileSync(path14.join(dir, "SKILL.md"), buildSkillMarkdown(target, posixPath(scriptFile)), "utf8");
+  fs14.writeFileSync(scriptFile, buildDispatchWrapperScript(resolvedCli), "utf8");
+  fs14.writeFileSync(path14.join(refsDir, "task-template.md"), TASK_TEMPLATE_MD, "utf8");
+  try {
+    fs14.chmodSync(scriptFile, 493);
+  } catch {
+  }
+  return {
+    ok: true,
+    target: targetId,
+    skillDir: dir,
+    version: SKILL_VERSION,
+    message: `\u5DF2\u5B89\u88C5 dsh-devteam Skill (v${SKILL_VERSION}) \u5230 ${target.name}\uFF08${dir}\uFF09`
+  };
+}
+function uninstallSkill(targetId, { userHome = os3.homedir() } = {}) {
+  const target = TARGETS.find((t) => t.id === targetId);
+  if (!target) throw new Error(`\u672A\u77E5\u76EE\u6807\u5BA2\u6237\u7AEF\uFF1A${targetId}`);
+  const dir = target.skillDir(userHome);
+  if (!fs14.existsSync(dir)) {
+    return { ok: true, target: targetId, removed: false, message: `${target.name} \u672A\u5B89\u88C5\u6B64 Skill` };
+  }
+  fs14.rmSync(dir, { recursive: true, force: true });
+  return { ok: true, target: targetId, removed: true, message: `\u5DF2\u4ECE ${target.name} \u5378\u8F7D dsh-devteam Skill` };
+}
+
+// src/cli/setup.ts
+import fs15 from "node:fs";
+import path15 from "node:path";
 
 // src/host/runtime/router.ts
 function isMetered(cfg, chName) {
@@ -4120,12 +4754,12 @@ async function runSetup({
 } = {}) {
   const cfg = loadConfig({ file: configFile, home });
   const plan = await planProfilePatch(cfg, { profile, home, probe });
-  const patchFile = path12.join(dshHome(home), "profiles", profile, "cordis.patch.yml");
+  const patchFile = path15.join(dshHome(home), "profiles", profile, "cordis.patch.yml");
   if (!dryRun) {
-    fs11.mkdirSync(path12.dirname(patchFile), { recursive: true });
-    const prev = fs11.existsSync(patchFile) ? fs11.readFileSync(patchFile, "utf8") : "";
-    if (prev) fs11.writeFileSync(`${patchFile}.bak-${Date.now()}`, prev, "utf8");
-    fs11.writeFileSync(patchFile, applyManagedBlock(prev, plan.yamlBlock), "utf8");
+    fs15.mkdirSync(path15.dirname(patchFile), { recursive: true });
+    const prev = fs15.existsSync(patchFile) ? fs15.readFileSync(patchFile, "utf8") : "";
+    if (prev) fs15.writeFileSync(`${patchFile}.bak-${Date.now()}`, prev, "utf8");
+    fs15.writeFileSync(patchFile, applyManagedBlock(prev, plan.yamlBlock), "utf8");
   }
   return { patchFile, kitRoot: KIT_ROOT, dryRun, ...plan };
 }
@@ -4134,26 +4768,196 @@ async function runSetup({
 var args = process.argv.slice(2);
 var cmd = (args[0] || "help").toLowerCase();
 var hasFlag = (f) => args.includes(f);
-var flagVal = (f, fallback) => {
-  const i = args.indexOf(f);
-  return i >= 0 && args[i + 1] && !args[i + 1].startsWith("--") ? args[i + 1] : fallback;
+var flagVal = (f, fallback = "") => {
+  for (let i = 1; i < args.length; i++) {
+    if (args[i] === f && args[i + 1] && !args[i + 1].startsWith("--")) return args[i + 1];
+    if (args[i].startsWith(`${f}=`)) return args[i].slice(f.length + 1);
+  }
+  return fallback;
 };
 var fmtK2 = (n) => n >= 1e9 ? `${(n / 1e9).toFixed(2)}B` : n >= 1e6 ? `${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}K` : String(Math.round(n || 0));
 var HELP2 = `dsh-devteam CLI (macOS & Windows \xB7 Zero-Dependency Node ESM)
 
-Usage:
+Core & Setup:
   dsh-devteam discover [--profile desktop] [--force]
-                                    \u81EA\u52A8\u626B\u63CF DSH \u5DF2\u914D\u7F6E\u7684\u4F9B\u5E94\u5546\u4E0E\u6A21\u578B\uFF0C\u751F\u6210/\u540C\u6B65\u9ED8\u8BA4 DevTeam \u914D\u7F6E
+                                    \u81EA\u52A8\u626B\u63CF DSH \u5DF2\u914D\u7F6E\u7684\u4F9B\u5E94\u5546\u4E0E\u6A21\u578B\uFF0C\u751F\u6210/\u540C\u6B65\u9ED8\u8BA4\u914D\u7F6E
   dsh-devteam check                 \u6821\u9A8C\u914D\u7F6E\u4E0E\u89D2\u8272\u5DE5\u5177\u552F\u4E00\u6027
   dsh-devteam quota [--json]        \u5E76\u53D1\u63A2\u6D4B\u6240\u6709\u8BA2\u9605\u6C60\u989D\u5EA6\u4E0E\u4F59\u989D
   dsh-devteam usage [--range 7d] [--json]
                                     \u5206\u6790\u5168\u91CF\u4F1A\u8BDD Token \u6D88\u8017\u3001\u6210\u672C\u4E0E\u5F02\u5E38\u8BCA\u65AD
   dsh-devteam setup [--profile desktop] [--dry-run] [--no-probe]
-                                    \u5B89\u5168\u751F\u6210/\u66F4\u65B0 DSH Profile \u59D4\u6D3E\u8DEF\u7531\uFF08\u7EDD\u4E0D\u6307\u5411\u5DF2\u7A7A\u6C60\uFF09
-  dsh-devteam doctor                \u5168\u9762\u81EA\u68C0\u73AF\u5883\u3001\u51ED\u636E\u3001\u63A2\u9488\u3001\u63D2\u4EF6\u4E0E\u81EA\u5B9A\u4E49\u9002\u914D\u5668
+                                    \u5B89\u5168\u751F\u6210/\u66F4\u65B0 DSH Profile \u59D4\u6D3E\u8DEF\u7531
+  dsh-devteam sync-routes           \u540C\u65F6\u66F4\u65B0 headless \u4E0E desktop \u59D4\u6D3E\u8DEF\u7531
+  dsh-devteam doctor                \u5168\u9762\u81EA\u68C0\u73AF\u5883\u3001\u51ED\u636E\u3001\u63A2\u9488\u4E0E\u81EA\u5B9A\u4E49\u9002\u914D\u5668
   dsh-devteam init                  \u5728\u5F53\u524D\u76EE\u5F55\u521D\u59CB\u5316\u9879\u76EE\u6A21\u677F
-  dsh-devteam scaffold-provider <id> \u5728 ~/.dsh/devteam/providers/<id>.ts \u751F\u6210\u5F3A\u7C7B\u578B\u4F9B\u5E94\u5546\u6A21\u677F
+  dsh-devteam scaffold-provider <id> \u5728 ~/.dsh/devteam/providers/<id>.ts \u751F\u6210\u4F9B\u5E94\u5546\u6A21\u677F
+
+Orchestration (used by Antigravity / Claude Code / Codex skills):
+  dsh-devteam create-task --cwd <dir> --title <t> [--role backend] [--allow a,b] [--verify cmd] [--goal g]
+  dsh-devteam dispatch --cwd <dir> [--task T-NNN] [--role backend] [--worktree] [--readonly] [--prompt p] [--dry-run]
+  dsh-devteam runs                  \u67E5\u770B\u6240\u6709\u8FD0\u884C\u4E2D\u4E0E\u8FD1\u671F DSH Subagent \u5B9E\u65F6\u8F68\u8FF9
+  dsh-devteam kill --id <runId>     \u505C\u6B62\u5931\u63A7\u7684 DSH Subagent
+  dsh-devteam relay --cwd <dir> --task T-NNN
+  dsh-devteam merge --cwd <dir> --task T-NNN
+  dsh-devteam handoff --cwd <dir> [--note "..."]
+  dsh-devteam enqueue-nightly --cwd <dir> --task T-NNN [--role backend]
+  dsh-devteam install-skill [antigravity|claude-code|codex|all]
+  dsh-devteam uninstall-skill <antigravity|claude-code|codex>
 `;
+function gitCmd(cwd, gArgs, { allowFail = false } = {}) {
+  try {
+    return execFileSync3("git", gArgs, {
+      cwd,
+      encoding: "utf8",
+      windowsHide: true,
+      env: crossPlatformEnv(),
+      stdio: ["ignore", "pipe", "pipe"]
+    }).trim();
+  } catch (err) {
+    if (allowFail) return "";
+    throw new Error(`git ${gArgs.join(" ")} failed: ${err.stderr || err.message}`);
+  }
+}
+function ensureWorktree(repoRoot, taskId) {
+  const branch = `task/${taskId}`;
+  const wtDir = path16.join(repoRoot, ".agents", "worktrees", taskId);
+  if (fs16.existsSync(wtDir)) return { wtDir, branch, created: false };
+  fs16.mkdirSync(path16.dirname(wtDir), { recursive: true });
+  const branchExists = Boolean(gitCmd(repoRoot, ["rev-parse", "--verify", "-q", `refs/heads/${branch}`], { allowFail: true }));
+  if (branchExists) gitCmd(repoRoot, ["worktree", "add", wtDir, branch]);
+  else gitCmd(repoRoot, ["worktree", "add", "-b", branch, wtDir]);
+  const srcTask = path16.join(repoRoot, "tasks", `${taskId}.md`);
+  const dstTask = path16.join(wtDir, "tasks", `${taskId}.md`);
+  if (fs16.existsSync(srcTask) && !fs16.existsSync(dstTask)) {
+    fs16.mkdirSync(path16.dirname(dstTask), { recursive: true });
+    fs16.copyFileSync(srcTask, dstTask);
+  }
+  return { wtDir, branch, created: true };
+}
+async function runDispatch() {
+  const cwd = path16.resolve(flagVal("--cwd", process.cwd()));
+  if (!fs16.existsSync(cwd)) throw new Error(`\u5DE5\u4F5C\u76EE\u5F55\u4E0D\u5B58\u5728\uFF1A${cwd}`);
+  const role = flagVal("--role", "backend");
+  const taskId = flagVal("--task", "").trim() || null;
+  const readonly = hasFlag("--readonly") || ["review", "scout", "verifier", "architect"].includes(role);
+  const useWorktree = hasFlag("--worktree") && Boolean(taskId) && !readonly;
+  const dryRun = hasFlag("--dry-run");
+  const timeoutSec = Number(flagVal("--timeout", "900")) || 900;
+  let runCwd = cwd;
+  let branch = null;
+  let repoRoot = cwd;
+  const gitTop = gitCmd(cwd, ["rev-parse", "--show-toplevel"], { allowFail: true });
+  if (gitTop) repoRoot = path16.resolve(gitTop);
+  if (useWorktree && taskId) {
+    if (!gitTop) throw new Error(`--worktree \u9700\u8981 git \u4ED3\u5E93\uFF1A${cwd}`);
+    if (dryRun) {
+      runCwd = path16.join(repoRoot, ".agents", "worktrees", taskId);
+      branch = `task/${taskId}`;
+    } else {
+      const wt = ensureWorktree(repoRoot, taskId);
+      runCwd = wt.wtDir;
+      branch = wt.branch;
+    }
+  }
+  let prompt = flagVal("--prompt", "");
+  if (!prompt && taskId) {
+    prompt = buildCleanRelayPack({ workspacePath: repoRoot, taskId }).prompt;
+  }
+  if (!prompt) throw new Error('\u5FC5\u987B\u63D0\u4F9B --task T-NNN \u6216 --prompt "<\u4EFB\u52A1\u6307\u4EE4>"');
+  const extra = flagVal("--extra", "");
+  if (extra) prompt += `
+
+## \u8865\u5145\u8981\u6C42
+${extra}`;
+  const permissionMode = readonly ? "read-only" : flagVal("--permission-mode", "workspace-write");
+  const dshArgs = [
+    "--profile",
+    flagVal("--profile", "headless"),
+    "--permission-mode",
+    permissionMode,
+    "--approval-policy",
+    "never",
+    "--json"
+  ];
+  if (!readonly && gitTop && useWorktree) {
+    dshArgs.push("--add-dir", path16.join(repoRoot, ".git"));
+  }
+  dshArgs.push("-");
+  if (dryRun) {
+    console.log(JSON.stringify({
+      dryRun: true,
+      role,
+      taskId,
+      readonly,
+      repoRoot,
+      runCwd,
+      branch,
+      command: `dsh ${dshArgs.join(" ")}`,
+      promptChars: prompt.length,
+      promptPreview: prompt.slice(0, 600)
+    }, null, 2));
+    return 0;
+  }
+  const dsh = resolveDshSpawn();
+  const child = spawn(dsh.command, dshArgs, {
+    cwd: runCwd,
+    shell: dsh.shell,
+    windowsHide: true,
+    stdio: ["pipe", "pipe", "pipe"],
+    env: crossPlatformEnv({
+      TEAM_MODE: "on",
+      TEAM_ROLE: role,
+      ...taskId ? { TEAM_TASK: taskId } : {}
+    })
+  });
+  const tracker = createNdjsonEventTracker({
+    source: "antigravity",
+    pid: child.pid || 0,
+    workspacePath: repoRoot,
+    workspaceTitle: path16.basename(repoRoot),
+    taskId,
+    role,
+    onProgress: (line) => console.error(line)
+  });
+  console.error(`[dsh-devteam] Run ${tracker.id} started (pid=${child.pid || "?"}, role=${role}${taskId ? `, task=${taskId}` : ""}) \u2014 live in DSH Cockpit!`);
+  let stderrTail = "";
+  const rawJson = hasFlag("--json");
+  child.stdout?.on("data", (chunk) => {
+    if (rawJson) process.stdout.write(chunk);
+    tracker.feed(chunk);
+  });
+  child.stderr?.on("data", (chunk) => {
+    const s = String(chunk);
+    stderrTail = (stderrTail + s).slice(-1200);
+    if (/error|warn|fail/i.test(s)) process.stderr.write(s);
+  });
+  const timer = setTimeout(() => {
+    console.error(`[dsh-devteam] Timeout after ${timeoutSec}s, terminating child...`);
+    try {
+      child.kill("SIGTERM");
+    } catch {
+    }
+  }, timeoutSec * 1e3);
+  child.stdin?.write(prompt);
+  child.stdin?.end();
+  const exitCode = await new Promise((resolve) => {
+    child.on("close", (code) => resolve(typeof code === "number" ? code : 1));
+    child.on("error", (err) => {
+      console.error(`[dsh-devteam] Failed to launch dsh: ${err.message}`);
+      resolve(1);
+    });
+  });
+  clearTimeout(timer);
+  const done = tracker.finish(exitCode, stderrTail);
+  if (!rawJson && done.finalText) console.log(done.finalText);
+  if (gitTop && !readonly) {
+    const stat = branch ? gitCmd(repoRoot, ["diff", "--stat", `main...${branch}`], { allowFail: true }) || gitCmd(runCwd, ["status", "--short"], { allowFail: true }) : gitCmd(runCwd, ["status", "--short"], { allowFail: true });
+    console.error(`
+[dsh-devteam] Finished (exit=${exitCode}). Workspace changes:
+${stat || "(clean)"}`);
+  }
+  return exitCode;
+}
 async function main() {
   if (cmd === "help" || cmd === "-h" || cmd === "--help") {
     console.log(HELP2);
@@ -4163,7 +4967,7 @@ async function main() {
     const profile = flagVal("--profile", "desktop");
     const force = hasFlag("--force");
     const target = defaultConfigPath();
-    if (force || !fs12.existsSync(target)) {
+    if (force || !fs16.existsSync(target)) {
       const { config, discovered } = buildDefaultConfigFromDsh({ profile });
       saveConfig(config, { file: target });
       console.log(`\u5DF2\u4ECE DSH (${profile}) \u81EA\u52A8\u53D1\u73B0 ${discovered.length} \u4E2A\u4F9B\u5E94\u5546\u3001${Object.keys(config.channels).length} \u4E2A\u6A21\u578B\u901A\u9053\uFF0C\u5199\u5165\u9ED8\u8BA4\u914D\u7F6E\uFF1A${target}`);
@@ -4179,13 +4983,10 @@ async function main() {
     const errs = validateConfig(cfg);
     if (errs.length) {
       console.error("\u914D\u7F6E\u6821\u9A8C\u5931\u8D25\uFF1A");
-      for (const e of errs) console.error("  -", e);
+      for (const e of errs) console.error(`  - ${e}`);
       return 1;
     }
-    console.log(`\u914D\u7F6E\u6821\u9A8C\u901A\u8FC7\uFF1A${Object.keys(cfg.pools).length} \u4E2A\u6C60\uFF0C${Object.keys(cfg.channels).length} \u4E2A\u901A\u9053\uFF0C${Object.keys(cfg.roles).length} \u4E2A\u89D2\u8272\u3002`);
-    for (const [r, spec] of Object.entries(cfg.roles)) {
-      console.log(`  ${r.padEnd(15)} -> ${(spec.chain || []).join(" \u2192 ")}`);
-    }
+    console.log(`\u914D\u7F6E\u6821\u9A8C\u901A\u8FC7\uFF1A${Object.keys(cfg.pools).length} \u4E2A\u989D\u5EA6\u6C60\uFF0C${Object.keys(cfg.channels).length} \u6761\u901A\u9053\uFF0C${Object.keys(cfg.roles).length} \u4E2A\u89D2\u8272\u3002`);
     return 0;
   }
   if (cmd === "quota") {
@@ -4198,12 +4999,14 @@ async function main() {
     }
     console.log(`\u989D\u5EA6\u63A2\u6D4B\u5B8C\u6210\uFF08${Date.now() - t0} ms\uFF0C\u65F6\u95F4 ${snap.checkedAt}\uFF09\uFF1A`);
     for (const [pid, info] of Object.entries(snap.pools)) {
-      const meta = cfg.pools[pid] || {};
+      const label = (cfg.pools[pid]?.label || pid).padEnd(16);
       const park = activePark(pid);
+      const status = park ? park.manual ? "\u5DF2\u505C\u7528" : `\u7B49\u91CD\u7F6E ${park.untilText}` : info.error ? `\u5F02\u5E38: ${info.error}` : "\u53EF\u7528";
+      const wins = (info.windows || []).map((w) => `${w.label} ${Math.round(w.remaining * 100)}%`).join(" | ");
+      const bal = info.balance ? `\u4F59\u989D ${info.balance.amount} ${info.balance.currency}` : "";
       const b = bindingWindow(info.windows);
-      const st = park ? park.manual ? "\u5DF2\u505C\u7528" : `\u7B49\u91CD\u7F6E ${park.untilText}` : b && b.remaining <= 0 ? "\u7B49\u91CD\u7F6E" : info.error ? "\u63A2\u6D4B\u5931\u8D25" : "\u53EF\u7528";
-      const detail = info.windows?.length ? info.windows.map((w) => `${w.label} ${Math.round(w.remaining * 100)}%`).join(" | ") : info.balance ? `\u4F59\u989D ${info.balance.amount} ${info.balance.currency}` : info.error || "\u65E0\u7A97\u53E3";
-      console.log(`  ${(meta.label || pid).padEnd(16)} [${st}]  ${detail}`);
+      const tail = [wins, bal, info.note].filter(Boolean).join(" \xB7 ") || (b ? `${Math.round(b.remaining * 100)}%` : "\u2014");
+      console.log(`  ${label} [${status}]  ${tail}`);
     }
     return 0;
   }
@@ -4221,12 +5024,6 @@ async function main() {
     console.log(`  \u4F1A\u8BDD\u6570\uFF1A${k.sessionCount} | \u603B\u6B65\u6570\uFF1A${k.totalSteps} | \u7F13\u5B58\u547D\u4E2D\u7387\uFF1A${k.cacheHitPct}%`);
     console.log(`  \u603B\u6D88\u8017\uFF1A${fmtK2(k.totalTokens)} | \u52A0\u6743\uFF1A${fmtK2(k.weightedTokens)} | \u7B49\u6548\u8D39\u7528\uFF1A\xA5${k.equivalentCost}`);
     console.log(`  \u5747\u6B65\u4E0A\u4E0B\u6587\uFF1A${fmtK2(k.avgPromptPerStep)} [${k.contextHealth}] | \u5F02\u5E38\u4F1A\u8BDD\uFF1A${k.anomalyCount} \u4E2A`);
-    if (data.anomalies.length) {
-      console.log("\n\u5F02\u5E38\u9AD8\u8017\u4F1A\u8BDD Top 5\uFF1A");
-      for (const s of data.anomalies.slice(0, 5)) {
-        console.log(`  - ${s.title.slice(0, 34).padEnd(36)} ${fmtK2(s.totalTokens).padStart(7)} (${s.steps}\u6B65, \u5747\u7A97 ${fmtK2(s.avgPromptPerStep)}) [${s.anomalies.join(", ")}]`);
-      }
-    }
     return 0;
   }
   if (cmd === "setup") {
@@ -4237,32 +5034,158 @@ async function main() {
     console.log(`
 ${dryRun ? "[DRY-RUN] " : ""}Profile "${profile}" \u59D4\u6D3E\u8DEF\u7531\u51B3\u7B56\uFF1A`);
     for (const d of res.decisions) {
-      const warn = d.metered ? " [\u26A0 \u6309\u91CF\u515C\u5E95]" : "";
-      console.log(`  ${d.role.padEnd(15)} (${d.tool.padEnd(18)}) -> ${d.channel} (${d.provider}/${d.model})${warn}  // ${d.reason}`);
+      console.log(`  ${d.role.padEnd(15)} (${d.tool.padEnd(18)}) -> ${d.channel} (${d.provider}/${d.model})${d.effort ? ` [effort=${d.effort}]` : ""}  // ${d.reason}`);
     }
-    if (dryRun) console.log("\n\u9884\u89C8\u8865\u4E01\u5757\uFF1A\n" + res.yamlBlock);
-    else {
-      console.log(`
+    if (!dryRun) console.log(`
 \u5DF2\u5199\u5165\u53D7\u7BA1\u5757\u81F3\uFF1A${res.patchFile}`);
-      console.log(`\u6302\u8F7D\u7EDF\u4E00\u63D2\u4EF6\u5305\uFF1Adsh plugin --profile ${profile} add "${KIT_ROOT}"`);
+    return 0;
+  }
+  if (cmd === "sync-routes") {
+    await runSetup({ profile: "headless", probe: true });
+    if (!hasFlag("--headless-only")) await runSetup({ profile: "desktop", probe: true });
+    console.log("\u5DF2\u540C\u6B65 headless \u4E0E desktop \u59D4\u6D3E\u8DEF\u7531\u3002");
+    return 0;
+  }
+  if (cmd === "dispatch") return runDispatch();
+  if (cmd === "runs") {
+    const runs = loadLiveRuns();
+    if (hasFlag("--json")) {
+      console.log(JSON.stringify(runs, null, 2));
+      return 0;
+    }
+    if (!runs.length) {
+      console.log("\u5F53\u524D\u65E0\u8FD0\u884C\u4E2D\u6216\u8FD1\u671F DSH Subagent\u3002");
+      return 0;
+    }
+    for (const r of runs) {
+      console.log(`[${r.status.toUpperCase()}] ${r.id} | ${r.workspaceTitle} ${r.taskId || ""} (${r.role}) | Step #${r.step} \xB7 ${Math.round((r.promptTokens || 0) / 1e3)}K | \u25B8 ${r.currentAction}`);
+      for (const ev of (r.recentEvents || []).slice(-5)) {
+        console.log(`    ${ev.at.slice(11, 19)} #${ev.step} ${ev.text}`);
+      }
     }
     return 0;
   }
+  if (cmd === "kill") {
+    const id = flagVal("--id", args[1] || "");
+    if (!id) {
+      console.error("\u7528\u6CD5\uFF1Adsh-devteam kill --id <runId>");
+      return 1;
+    }
+    const res = killLiveRun(id);
+    console.log(JSON.stringify(res, null, 2));
+    return res.ok ? 0 : 1;
+  }
+  if (cmd === "create-task") {
+    const cwd = path16.resolve(flagVal("--cwd", process.cwd()));
+    const title = flagVal("--title", "");
+    if (!title) {
+      console.error("\u9700\u8981 --title");
+      return 1;
+    }
+    const allowRaw = flagVal("--allow", "");
+    const verifyRaw = flagVal("--verify", "");
+    const res = createTaskSheet({
+      workspacePath: cwd,
+      taskId: flagVal("--task", "") || void 0,
+      title,
+      role: flagVal("--role", "backend"),
+      risk: flagVal("--risk", "low"),
+      workflowMode: flagVal("--workflow", "standard"),
+      allow: allowRaw ? allowRaw.split(",").map((s) => s.trim()).filter(Boolean) : ["src/**", "test/**"],
+      verify: verifyRaw ? verifyRaw.split(",").map((s) => s.trim()).filter(Boolean) : ["npm test"],
+      goal: flagVal("--goal", title)
+    });
+    console.log(JSON.stringify({ ok: true, ...res }, null, 2));
+    return 0;
+  }
+  if (cmd === "relay") {
+    const cwd = path16.resolve(flagVal("--cwd", process.cwd()));
+    const taskId = flagVal("--task", args[1] || "");
+    if (!taskId) {
+      console.error("\u9700\u8981 --task T-NNN");
+      return 1;
+    }
+    console.log(buildCleanRelayPack({ workspacePath: cwd, taskId }).prompt);
+    return 0;
+  }
+  if (cmd === "merge") {
+    const cwd = path16.resolve(flagVal("--cwd", process.cwd()));
+    const taskId = flagVal("--task", args[1] || "");
+    if (!taskId) {
+      console.error("\u9700\u8981 --task T-NNN");
+      return 1;
+    }
+    const res = mergeTaskBranch({ workspacePath: cwd, taskId });
+    console.log(JSON.stringify(res, null, 2));
+    return res.ok ? 0 : 1;
+  }
+  if (cmd === "handoff") {
+    const cwd = path16.resolve(flagVal("--cwd", process.cwd()));
+    const nextRaw = flagVal("--next", "");
+    const res = generateHandoffSnapshot({
+      cwd,
+      note: flagVal("--note", ""),
+      nextSteps: nextRaw ? nextRaw.split(";").map((s) => s.trim()).filter(Boolean) : []
+    });
+    console.log(JSON.stringify({ ok: true, file: res.file }, null, 2));
+    return 0;
+  }
+  if (cmd === "enqueue-nightly") {
+    const cwd = path16.resolve(flagVal("--cwd", process.cwd()));
+    const taskId = flagVal("--task", "");
+    if (!taskId) {
+      console.error("\u9700\u8981 --task T-NNN");
+      return 1;
+    }
+    const job = enqueueNightlyJob({
+      workspacePath: cwd,
+      workspaceTitle: path16.basename(cwd),
+      taskId,
+      title: flagVal("--title", taskId),
+      role: flagVal("--role", "backend")
+    });
+    console.log(JSON.stringify({ ok: true, job }, null, 2));
+    return 0;
+  }
+  if (cmd === "install-skill") {
+    const raw = (args[1] || "all").toLowerCase();
+    const list = raw === "all" ? ["antigravity", "claude-code", "codex"] : ["antigravity", "claude-code", "codex"].includes(raw) ? [raw] : [];
+    if (!list.length) {
+      console.error("\u7528\u6CD5\uFF1Adsh-devteam install-skill [antigravity|claude-code|codex|all]");
+      return 1;
+    }
+    for (const id of list) {
+      const r = installSkill(id);
+      console.log(r.message);
+    }
+    return 0;
+  }
+  if (cmd === "uninstall-skill") {
+    const raw = (args[1] || "").toLowerCase();
+    if (!["antigravity", "claude-code", "codex"].includes(raw)) {
+      console.error("\u7528\u6CD5\uFF1Adsh-devteam uninstall-skill <antigravity|claude-code|codex>");
+      return 1;
+    }
+    console.log(uninstallSkill(raw).message);
+    return 0;
+  }
   if (cmd === "doctor") {
-    const cfg = loadConfig();
     const home = dshHome();
+    const cfg = loadConfig({ home });
     const adapters = await loadAdapters({ home });
-    console.log("DevTeam v2 Doctor");
+    const skills = getSkillStatuses();
+    console.log("dsh-devteam Doctor\uFF1A");
     console.log(`  Node.js:       ${process.version}`);
+    console.log(`  Package Root:  ${KIT_ROOT}`);
     console.log(`  DSH_HOME:      ${home}`);
-    console.log(`  Kit Root:      ${KIT_ROOT}`);
-    console.log(`  Host Bundle:   ${fs12.existsSync(path13.join(KIT_ROOT, "dist/host/index.js")) ? "OK" : "MISSING (run npm run build)"}`);
-    console.log(`  Client Bundle: ${fs12.existsSync(path13.join(KIT_ROOT, "dist/client.js")) ? "OK" : "MISSING (run npm run build)"}`);
     console.log(`  Adapters:      ${[...adapters.keys()].join(", ")}`);
-    console.log(`  Custom Dir:    ${userProvidersDir(home)} (supports .ts & .js)`);
     const errs = validateConfig(cfg);
     console.log(`  Config Check:  ${errs.length ? `FAIL (${errs.length} errors)` : "OK"}`);
-    console.log("\n\u51ED\u636E\u68C0\u67E5\uFF08env / $DSH_HOME/.env\uFF09\uFF1A");
+    console.log("\n\u5DF2\u5B89\u88C5\u6307\u6325 Skill\uFF1A");
+    for (const s of skills.targets) {
+      console.log(`  ${s.name.padEnd(15)} ${s.installed ? `\u5DF2\u5B89\u88C5 (v${s.version})` : "\u672A\u5B89\u88C5"}  ${s.skillDir}`);
+    }
+    console.log("\n\u51ED\u636E\u68C0\u67E5\uFF08env / .env / .credentials.yaml\uFF09\uFF1A");
     for (const [pid, spec] of Object.entries(cfg.pools)) {
       const envName = spec.authEnv || (spec.adapter ? adapters.get(spec.adapter)?.defaultAuthEnv : void 0);
       if (!envName) {
@@ -4281,17 +5204,17 @@ ${dryRun ? "[DRY-RUN] " : ""}Profile "${profile}" \u59D4\u6D3E\u8DEF\u7531\u51B3
   if (cmd === "scaffold-provider") {
     const id = args[1];
     if (!id || !/^[a-z0-9-]+$/.test(id)) {
-      console.error("\u7528\u6CD5\uFF1Adevteam scaffold-provider <adapter-id>");
+      console.error("\u7528\u6CD5\uFF1Adsh-devteam scaffold-provider <adapter-id>");
       return 1;
     }
     const dir = userProvidersDir();
-    fs12.mkdirSync(dir, { recursive: true });
-    const dst = path13.join(dir, `${id}.ts`);
-    if (fs12.existsSync(dst)) {
+    fs16.mkdirSync(dir, { recursive: true });
+    const dst = path16.join(dir, `${id}.ts`);
+    if (fs16.existsSync(dst)) {
       console.error(`\u5DF2\u5B58\u5728\uFF1A${dst}`);
       return 1;
     }
-    fs12.writeFileSync(dst, `// Custom DevTeam Provider Adapter: ${id}
+    fs16.writeFileSync(dst, `// Custom DevTeam Provider Adapter: ${id}
 // Auto-loaded natively by DSH Node 24+ from ~/.dsh/devteam/providers/${id}.ts
 export default {
   id: '${id}',
@@ -4324,7 +5247,7 @@ export default {
   console.log(HELP2);
   return 1;
 }
-main().then((code) => process.exit(code || 0)).catch((e) => {
-  console.error(e?.message || e);
+main().then((code) => process.exit(code)).catch((err) => {
+  console.error(`[dsh-devteam] Error: ${err?.message || err}`);
   process.exit(1);
 });

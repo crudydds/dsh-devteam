@@ -1,5 +1,6 @@
 import React, { Component, useCallback, useRef, useState } from 'react';
 import { TeamBar } from './composer';
+import { SkillDrawer } from './SkillDrawer';
 import { OverviewTab } from './tabs/OverviewTab';
 import { PoolsTab } from './tabs/PoolsTab';
 import { RolesTab } from './tabs/RolesTab';
@@ -52,6 +53,7 @@ class TabErrorBoundary extends Component<
 export function DevTeamConsole() {
   const [tab, setTab] = useState<TabKey>('board');
   const [refreshing, setRefreshing] = useState(false);
+  const [skillOpen, setSkillOpen] = useState(false);
   const reloadersRef = useRef<Record<string, () => Promise<void> | void>>({});
 
   const register = useCallback((key: string, fn: () => Promise<void> | void) => {
@@ -90,6 +92,14 @@ export function DevTeamConsole() {
               </button>
             ))}
           </nav>
+          <button
+            type="button"
+            onClick={() => setSkillOpen(true)}
+            title="一键安装指挥 Skill 到 Antigravity / Claude Code / Codex"
+            style={{ ...S.btn, borderColor: 'color-mix(in srgb, #3b82f6 42%, transparent)', color: '#3b82f6' }}
+          >
+            🧩 指挥 Skill
+          </button>
           <button type="button" onClick={() => void refreshActive()} disabled={refreshing} style={S.btn}>
             {refreshing ? '刷新中…' : '刷新'}
           </button>
@@ -103,6 +113,7 @@ export function DevTeamConsole() {
           {tab === 'roles' && <RolesTab register={register} />}
         </TabErrorBoundary>
       </main>
+      <SkillDrawer open={skillOpen} onClose={() => setSkillOpen(false)} />
     </div>
   );
 }

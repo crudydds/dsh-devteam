@@ -553,6 +553,135 @@ ${budget.hint}` : ""}` : "";
     );
   }
 
+  // src/client/SkillDrawer.tsx
+  var SAMPLE_PROMPT = "\u4F7F\u7528 dsh-devteam \u534F\u4F5C\u63A8\u8FDB\u5F53\u524D\u9879\u76EE\uFF1A\u4F60\u8D1F\u8D23\u67B6\u6784\u62C6\u89E3\u3001\u7F16\u5199\u5FAE\u89C4\u683C\u4EFB\u52A1\u5355\u548C Diff Review\uFF0C\u5177\u4F53\u7F16\u7801\u4E0E\u6D4B\u8BD5\u901A\u8FC7 DSH \u6D3E\u53D1\u7ED9\u6211\u7684\u8BA2\u9605\u6C60\u6267\u884C\uFF0C\u5E76\u628A\u8FDB\u5EA6\u540C\u6B65\u5230\u9A7E\u9A76\u8231\u3002";
+  var BRAND_COLORS = {
+    antigravity: COLORS.info,
+    "claude-code": COLORS.warn,
+    codex: COLORS.ok
+  };
+  function SkillDrawer({ open, onClose }) {
+    const [data, setData] = useState(null);
+    const [busy, setBusy] = useState(null);
+    const [msg, setMsg] = useState(null);
+    const [copied, setCopied] = useState(false);
+    const load = useCallback(async () => {
+      try {
+        setData(await apiGet("/skills"));
+      } catch (e) {
+        setMsg({ type: "error", text: e.message });
+      }
+    }, []);
+    useEffect(() => {
+      if (open) {
+        setMsg(null);
+        void load();
+      }
+    }, [open, load]);
+    const installTarget = async (target) => {
+      setBusy(`install:${target}`);
+      setMsg(null);
+      try {
+        const res = await apiPost("/skills/install", { target });
+        setData(res);
+        const count = res.results?.length || 1;
+        setMsg({
+          type: "ok",
+          text: count > 1 ? `\u5DF2\u5B89\u88C5 dsh-devteam \u6307\u6325 Skill (v${res.skillVersion}) \u81F3 ${count} \u4E2A\u5BA2\u6237\u7AEF\uFF0C\u65B0\u5F00\u4F1A\u8BDD\u5373\u53EF\u751F\u6548\uFF01` : res.results?.[0]?.message || "\u5B89\u88C5\u6210\u529F\uFF0C\u65B0\u5F00\u4F1A\u8BDD\u5373\u53EF\u751F\u6548\uFF01"
+        });
+      } catch (e) {
+        setMsg({ type: "error", text: `\u5B89\u88C5\u5931\u8D25\uFF1A${e.message}` });
+      } finally {
+        setBusy(null);
+      }
+    };
+    const uninstallTarget = async (target) => {
+      setBusy(`uninstall:${target}`);
+      setMsg(null);
+      try {
+        const res = await apiPost("/skills/uninstall", { target });
+        setData(res);
+        setMsg({ type: "ok", text: res.message || "\u5DF2\u5378\u8F7D" });
+      } catch (e) {
+        setMsg({ type: "error", text: `\u5378\u8F7D\u5931\u8D25\uFF1A${e.message}` });
+      } finally {
+        setBusy(null);
+      }
+    };
+    const copyPrompt = async () => {
+      try {
+        await navigator?.clipboard?.writeText?.(SAMPLE_PROMPT);
+        setCopied(true);
+        setTimeout(() => setCopied(false), 2500);
+      } catch {
+      }
+    };
+    const targets = data?.targets || [];
+    return /* @__PURE__ */ react_default.createElement(Drawer, { open, title: "\u{1F9E9} \u5B89\u88C5\u300C\u6307\u6325 DSH DevTeam\u300DSkill", onClose }, /* @__PURE__ */ react_default.createElement("div", { style: { display: "flex", flexDirection: "column", gap: 14 } }, /* @__PURE__ */ react_default.createElement("div", { style: {
+      padding: "11px 13px",
+      borderRadius: 10,
+      background: tint(COLORS.info, 8),
+      border: `1px solid ${tint(COLORS.info, 28)}`,
+      fontSize: 12.5,
+      lineHeight: 1.55
+    } }, /* @__PURE__ */ react_default.createElement("strong", null, "\u9AD8\u7EA7\u6A21\u578B\u505A\u5927\u8111\uFF0CDSH \u8BA2\u9605\u6C60\u505A\u53CC\u624B\uFF1A"), "\u5C06\u672C\u6280\u80FD\u4E00\u952E\u5B89\u88C5\u5230 ", /* @__PURE__ */ react_default.createElement("strong", null, "Antigravity"), "\u3001", /* @__PURE__ */ react_default.createElement("strong", null, "Claude Code"), " \u6216 ", /* @__PURE__ */ react_default.createElement("strong", null, "OpenAI Codex"), " \u540E\uFF0C \u5B83\u4EEC\u53EF\u81EA\u52A8\u8BFB\u53D6\u4F60\u7684\u5B9E\u65F6\u989D\u5EA6\u3001\u521B\u5EFA\u4EFB\u52A1\u5355\u3001\u5728\u9694\u79BB worktree \u4E2D\u8C03\u7528 ", /* @__PURE__ */ react_default.createElement("code", null, "dsh headless"), " \u4E0B\u53D1\u7F16\u7801/\u6D4B\u8BD5\u4EFB\u52A1\uFF0C\u5E76\u5728\u300C\u9879\u76EE\u9A7E\u9A76\u8231\u300D\u5B9E\u65F6\u76F4\u64AD\u6BCF\u4E00\u6B65\u5DE5\u5177\u52A8\u4F5C\u3002"), msg && /* @__PURE__ */ react_default.createElement("div", { style: {
+      padding: "9px 12px",
+      borderRadius: 9,
+      fontSize: 12,
+      background: tint(msg.type === "ok" ? COLORS.ok : COLORS.danger, 10),
+      border: `1px solid ${tint(msg.type === "ok" ? COLORS.ok : COLORS.danger, 35)}`,
+      color: msg.type === "ok" ? COLORS.ok : COLORS.danger
+    } }, msg.text), /* @__PURE__ */ react_default.createElement("div", { style: S.between }, /* @__PURE__ */ react_default.createElement("span", { style: { fontSize: 12, color: SURFACE.subtleText } }, "\u5F53\u524D\u6280\u80FD\u7248\u672C\uFF1A", data?.skillVersion ? `v${data.skillVersion}` : "\u52A0\u8F7D\u4E2D\u2026", "\uFF08\u8DE8\u5E73\u53F0 macOS & Windows\uFF09"), /* @__PURE__ */ react_default.createElement(
+      "button",
+      {
+        type: "button",
+        disabled: busy !== null,
+        onClick: () => void installTarget("all"),
+        style: { ...S.btn, ...S.btnPrimary, height: 28, fontSize: 12 }
+      },
+      busy === "install:all" ? "\u5B89\u88C5\u4E2D\u2026" : "\u26A1 \u4E00\u952E\u5B89\u88C5\u5230\u5168\u90E8\u5DE5\u5177"
+    )), /* @__PURE__ */ react_default.createElement("div", { style: { display: "flex", flexDirection: "column", gap: 10 } }, targets.map((t) => {
+      const color = BRAND_COLORS[t.id] || COLORS.info;
+      const isOutdated = t.installed && data?.skillVersion && t.version !== data.skillVersion;
+      return /* @__PURE__ */ react_default.createElement("div", { key: t.id, style: {
+        padding: "12px 14px",
+        borderRadius: 11,
+        background: SURFACE.elevated,
+        border: `1px solid ${t.installed ? tint(COLORS.ok, 35) : SURFACE.border}`,
+        borderLeft: `4px solid ${color}`,
+        display: "flex",
+        flexDirection: "column",
+        gap: 7
+      } }, /* @__PURE__ */ react_default.createElement("div", { style: S.between }, /* @__PURE__ */ react_default.createElement("div", { style: S.row }, /* @__PURE__ */ react_default.createElement("strong", { style: { fontSize: 13.5 } }, t.name), t.detected && /* @__PURE__ */ react_default.createElement(Pill, { color: COLORS.info }, "\u5DF2\u68C0\u6D4B"), t.installed ? /* @__PURE__ */ react_default.createElement(Pill, { color: isOutdated ? COLORS.warn : COLORS.ok, dot: true }, isOutdated ? `\u5DF2\u5B89\u88C5 v${t.version}\uFF08\u53EF\u66F4\u65B0\uFF09` : `\u5DF2\u5B89\u88C5 v${t.version}`) : /* @__PURE__ */ react_default.createElement(Pill, { color: COLORS.muted }, "\u672A\u5B89\u88C5")), /* @__PURE__ */ react_default.createElement("div", { style: S.row }, /* @__PURE__ */ react_default.createElement(
+        "button",
+        {
+          type: "button",
+          disabled: busy !== null,
+          onClick: () => void installTarget(t.id),
+          style: t.installed && !isOutdated ? { ...S.btn, height: 26, fontSize: 11.5 } : { ...S.btn, ...S.btnPrimary, height: 26, fontSize: 11.5 }
+        },
+        busy === `install:${t.id}` ? "\u5904\u7406\u4E2D\u2026" : t.installed ? "\u66F4\u65B0\u91CD\u88C5" : "\u4E00\u952E\u5B89\u88C5"
+      ), t.installed && /* @__PURE__ */ react_default.createElement(
+        "button",
+        {
+          type: "button",
+          disabled: busy !== null,
+          onClick: () => void uninstallTarget(t.id),
+          style: { ...S.btn, ...S.btnDanger, height: 26, fontSize: 11.5 }
+        },
+        "\u5378\u8F7D"
+      ))), /* @__PURE__ */ react_default.createElement("div", { style: { fontSize: 11.5, color: SURFACE.subtleText } }, t.tagline), /* @__PURE__ */ react_default.createElement("div", { style: { fontSize: 11, fontFamily: "monospace", color: SURFACE.faintText, wordBreak: "break-all" } }, t.skillDir));
+    })), /* @__PURE__ */ react_default.createElement("div", { style: { ...S.card, padding: 12, display: "flex", flexDirection: "column", gap: 8 } }, /* @__PURE__ */ react_default.createElement("div", { style: S.between }, /* @__PURE__ */ react_default.createElement("strong", { style: { fontSize: 12.5 } }, "\u{1F4A1} \u5B89\u88C5\u540E\u600E\u4E48\u7528\uFF1F\uFF08\u5F00\u7BB1\u5373\u7528\u63D0\u793A\u8BCD\uFF09"), /* @__PURE__ */ react_default.createElement("button", { type: "button", onClick: () => void copyPrompt(), style: { ...S.btn, height: 24, fontSize: 11 } }, copied ? "\u2713 \u5DF2\u590D\u5236" : "\u590D\u5236\u63D0\u793A\u8BCD")), /* @__PURE__ */ react_default.createElement("div", { style: {
+      padding: "8px 10px",
+      borderRadius: 8,
+      background: SURFACE.elevated,
+      border: `1px solid ${SURFACE.border}`,
+      fontSize: 12,
+      lineHeight: 1.5,
+      color: SURFACE.subtleText
+    } }, SAMPLE_PROMPT), /* @__PURE__ */ react_default.createElement("div", { style: { fontSize: 11.5, color: SURFACE.faintText } }, "\u63D0\u793A\uFF1A\u5982\u9700\u65E0\u5934 CLI \u4E5F\u590D\u7528\u4F60\u7684\u8BA2\u9605\u6C60\uFF0C\u8BB0\u5F97\u5728\u7EC8\u7AEF\u6267\u884C\u4E00\u6B21 ", /* @__PURE__ */ react_default.createElement("code", null, "dsh plugin --profile headless add github:crudydds/dsh-devteam"), "\u3002"))));
+  }
+
   // src/client/tabs/OverviewTab.tsx
   function OverviewTab({ register }) {
     const [range, setRange] = useState("7d");
@@ -1747,6 +1876,7 @@ ${budget.hint}` : ""}` : "";
   function DevTeamConsole() {
     const [tab, setTab] = useState("board");
     const [refreshing, setRefreshing] = useState(false);
+    const [skillOpen, setSkillOpen] = useState(false);
     const reloadersRef = useRef({});
     const register = useCallback((key, fn) => {
       reloadersRef.current[key] = fn;
@@ -1772,7 +1902,16 @@ ${budget.hint}` : ""}` : "";
         style: { ...S.navBtn, ...tab === t.key ? S.navBtnActive : null }
       },
       t.label
-    ))), /* @__PURE__ */ react_default.createElement("button", { type: "button", onClick: () => void refreshActive(), disabled: refreshing, style: S.btn }, refreshing ? "\u5237\u65B0\u4E2D\u2026" : "\u5237\u65B0"))), /* @__PURE__ */ react_default.createElement("main", { style: S.body }, /* @__PURE__ */ react_default.createElement(TabErrorBoundary, { tabKey: tab }, tab === "board" && /* @__PURE__ */ react_default.createElement(BoardTab, { register }), tab === "overview" && /* @__PURE__ */ react_default.createElement(OverviewTab, { register }), tab === "pools" && /* @__PURE__ */ react_default.createElement(PoolsTab, { register }), tab === "roles" && /* @__PURE__ */ react_default.createElement(RolesTab, { register }))));
+    ))), /* @__PURE__ */ react_default.createElement(
+      "button",
+      {
+        type: "button",
+        onClick: () => setSkillOpen(true),
+        title: "\u4E00\u952E\u5B89\u88C5\u6307\u6325 Skill \u5230 Antigravity / Claude Code / Codex",
+        style: { ...S.btn, borderColor: "color-mix(in srgb, #3b82f6 42%, transparent)", color: "#3b82f6" }
+      },
+      "\u{1F9E9} \u6307\u6325 Skill"
+    ), /* @__PURE__ */ react_default.createElement("button", { type: "button", onClick: () => void refreshActive(), disabled: refreshing, style: S.btn }, refreshing ? "\u5237\u65B0\u4E2D\u2026" : "\u5237\u65B0"))), /* @__PURE__ */ react_default.createElement("main", { style: S.body }, /* @__PURE__ */ react_default.createElement(TabErrorBoundary, { tabKey: tab }, tab === "board" && /* @__PURE__ */ react_default.createElement(BoardTab, { register }), tab === "overview" && /* @__PURE__ */ react_default.createElement(OverviewTab, { register }), tab === "pools" && /* @__PURE__ */ react_default.createElement(PoolsTab, { register }), tab === "roles" && /* @__PURE__ */ react_default.createElement(RolesTab, { register }))), /* @__PURE__ */ react_default.createElement(SkillDrawer, { open: skillOpen, onClose: () => setSkillOpen(false) }));
   }
   function SidebarIcon({ size = 16 }) {
     return /* @__PURE__ */ react_default.createElement("svg", { width: size, height: size, viewBox: "0 0 24 24", fill: "none", "aria-hidden": true }, /* @__PURE__ */ react_default.createElement("rect", { x: 3, y: 3, width: 7.5, height: 7.5, rx: 2, fill: "currentColor" }), /* @__PURE__ */ react_default.createElement("rect", { x: 13.5, y: 3, width: 7.5, height: 7.5, rx: 2, stroke: "currentColor", strokeWidth: 1.8 }), /* @__PURE__ */ react_default.createElement("rect", { x: 3, y: 13.5, width: 7.5, height: 7.5, rx: 2, stroke: "currentColor", strokeWidth: 1.8 }), /* @__PURE__ */ react_default.createElement("rect", { x: 13.5, y: 13.5, width: 7.5, height: 7.5, rx: 2, fill: "currentColor" }));

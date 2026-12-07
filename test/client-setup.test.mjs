@@ -98,6 +98,7 @@ test('dist/client.js loads cleanly via DSH __ModuleLoader__ and registers Consol
   assert.match(consoleText, /用量与 ROI/);
   assert.match(consoleText, /资源池与供应商/);
   assert.match(consoleText, /角色与体检/);
+  assert.match(consoleText, /指挥 Skill/);
 });
 
 test('setup planProfilePatch skips exhausted pools and applyManagedBlock updates idempotently', async () => {

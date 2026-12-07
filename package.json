@@ -1,6 +1,6 @@
 {
   "name": "dsh-devteam",
-  "version": "2.5.6",
+  "version": "2.5.7",
   "description": "DevTeam for DeepSeek Harness (macOS & Windows): Solo-dev Project Cockpit, Token budget circuit breaker, pluggable subscription quota routing, ROI audit, and role-normalized model fitness.",
   "license": "MIT",
   "repository": {

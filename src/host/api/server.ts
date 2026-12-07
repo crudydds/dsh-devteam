@@ -10,6 +10,7 @@ import { scanBoard } from '../analytics/board';
 import { buildCleanRelayPack, createTaskSheet, generateHandoffSnapshot, inspectTaskDetail, mergeTaskBranch } from '../runtime/handoff';
 import { enqueueNightlyJob, loadNightlyQueue, removeNightlyJob } from '../runtime/nightly';
 import { killLiveRun, loadLiveRuns } from '../runtime/live-runs';
+import { getSkillStatuses, installSkill, uninstallSkill, type SkillTargetId } from '../runtime/skill-installer';
 import { runSetup } from '../../cli/setup';
 import type { DshHostContext } from '../../types/dsh';
 import type { DevTeamConfig, ProbeSnapshot, ProviderAdapter } from '../../types/model';
@@ -552,6 +553,40 @@ export function createApiHandler({
         const result = killLiveRun(id, home);
         invalidateBoard();
         return sendJson(res, result.ok ? 200 : 400, result);
+      }
+
+      if (rest === '/skills' && req.method === 'GET') {
+        return sendJson(res, 200, { ok: true, ...getSkillStatuses() });
+      }
+
+      if (rest === '/skills/install' && req.method === 'POST') {
+        const body = await readJsonBody(req);
+        const raw = String(body.target || '').trim();
+        const validIds: SkillTargetId[] = ['antigravity', 'claude-code', 'codex'];
+        let targets: SkillTargetId[] = [];
+        if (raw === 'all') {
+          targets = validIds;
+        } else if (raw === 'detected') {
+          const st = getSkillStatuses();
+          targets = st.targets.filter((t) => t.detected).map((t) => t.id);
+          if (!targets.length) targets = validIds;
+        } else if (validIds.includes(raw as SkillTargetId)) {
+          targets = [raw as SkillTargetId];
+        } else {
+          return sendJson(res, 400, { ok: false, error: `未知目标客户端：${raw}` });
+        }
+        const results = targets.map((t) => installSkill(t));
+        return sendJson(res, 200, { ok: true, results, ...getSkillStatuses() });
+      }
+
+      if (rest === '/skills/uninstall' && req.method === 'POST') {
+        const body = await readJsonBody(req);
+        const raw = String(body.target || '').trim() as SkillTargetId;
+        if (!['antigravity', 'claude-code', 'codex'].includes(raw)) {
+          return sendJson(res, 400, { ok: false, error: `未知目标客户端：${raw}` });
+        }
+        const result = uninstallSkill(raw);
+        return sendJson(res, 200, { ...result, ...getSkillStatuses() });
       }
 
       if (rest === '/setup/sync' && req.method === 'POST') {

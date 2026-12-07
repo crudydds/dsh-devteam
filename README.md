@@ -8,7 +8,8 @@
 - **Token 利用率最大化**：基于 DSH 原生 `sessionProjections` 实时追踪上下文水位、步数与串行工具次数，输入框自带水位徽标与「⚡ 交接快照」按钮；子代理软/硬熔断防失控；「用完即废」衰减优先路由 + KV Cache 通道粘性 + 省钱/平衡/冲刺三档花费策略与日/月现金红线；
 - **精准用量与诚实 ROI 审计**：原生增量缓存解析 `session.v4.jsonl.zstd` 逐条消息精确归因（彻底解决多模型会话串账）；按量池自动追踪余额实测扣款；近 30 天真实累计 ROI 联动实时探针窗口消耗；
 - **按角色归一化 5 维模型体检**：针对 `lead` / `backend` / `frontend` / `review` / `scout` / `verifier` 独立基线，用 P50 中位数评估收敛效率、工具并行度、上下文缓存、单位产出效率与稳定性（样本 `<3` 自动标样本不足）；
-- **插件化供应商扩展（内置 11 种适配器）**：开箱内置**智谱 GLM、MiniMax、OpenCode Go、DeepSeek、OpenRouter、Moonshot Kimi、硅基流动 SiliconFlow、One-API / New-API 中转站、OpenAI 兼容站（OpenAI / 阿里百炼 / 火山方舟 / Gemini / Groq / xAI 等）、零代码通用 HTTP（JSONPath）与命令探针**，支持首次自动从 DSH 发现绑定，也支持 UI 内「+ 接入新供应商」向导及 `~/.dsh/devteam/providers/*.ts|.js` 热加载。
+- **插件化供应商扩展（内置 11 种适配器）**：开箱内置**智谱 GLM、MiniMax、OpenCode Go、DeepSeek、OpenRouter、Moonshot Kimi、硅基流动 SiliconFlow、One-API / New-API 中转站、OpenAI 兼容站（OpenAI / 阿里百炼 / 火山方舟 / Gemini / Groq / xAI 等）、零代码通用 HTTP（JSONPath）与命令探针**，支持首次自动从 DSH 发现绑定，也支持 UI 内「+ 接入新供应商」向导及 `~/.dsh/devteam/providers/*.ts|.js` 热加载；
+- **上级 Agent 指挥 Skill 一键安装**：控制台顶栏内置 **「🧩 指挥 Skill」** 入口，可一键把 `dsh-devteam` 指挥技能安装到 **Antigravity / Claude Code / OpenAI Codex**，让顶级模型作为架构师与审核者向 DSH DevTeam 下发任务、跨厂商复核，并在驾驶舱实时观看 Subagent 执行动态。
 
 ---
 
@@ -20,17 +21,17 @@
 
 **macOS / Linux：**
 ```bash
-dsh plugin --profile desktop add github:crudydds/dsh-devteam#v2.5.6
+dsh plugin --profile desktop add github:crudydds/dsh-devteam#v2.5.7
 ```
 
 **Windows (PowerShell)：**
 ```powershell
-dsh plugin --profile desktop add github:crudydds/dsh-devteam#v2.5.6
+dsh plugin --profile desktop add github:crudydds/dsh-devteam#v2.5.7
 ```
 
 > 如需在无头 CLI（`dsh headless`）中也启用 DevTeam 护栏与路由，再执行一次：
 > ```bash
-> dsh plugin --profile headless add github:crudydds/dsh-devteam#v2.5.6
+> dsh plugin --profile headless add github:crudydds/dsh-devteam#v2.5.7
 > ```
 
 ### 方式 2：从 npm 安装（发布至 npm 后）
@@ -72,11 +73,14 @@ dsh plugin --profile desktop add "$PWD"
 
 命令行工具（通过 npm 全局/本地安装均可）：
 ```bash
-dsh-devteam doctor                  # 自检环境与配置
-dsh-devteam quota                   # 并发探测全部订阅池实时额度
-dsh-devteam usage --range 7d        # 查看近 7 天精确用量报告
-dsh-devteam setup --profile desktop # 命令行同步委派路由
-dsh-devteam scaffold-provider foo   # 生成自定义 TypeScript 供应商适配器模板
+dsh-devteam doctor                         # 自检环境、配置与已安装的外部指挥 Skill
+dsh-devteam quota                          # 并发探测全部订阅池实时额度
+dsh-devteam usage --range 7d               # 查看近 7 天精确用量报告
+dsh-devteam setup --profile desktop        # 命令行同步委派路由
+dsh-devteam install-skill all              # 安装指挥 Skill 到 Antigravity / Claude Code / Codex
+dsh-devteam dispatch --cwd . --prompt "…"  # 无头下发任务给 DSH DevTeam（实时流式输出并同步驾驶舱）
+dsh-devteam runs                           # 查看当前正在运行的 Subagent 实时动态
+dsh-devteam scaffold-provider foo          # 生成自定义 TypeScript 供应商适配器模板
 ```
 
 ---

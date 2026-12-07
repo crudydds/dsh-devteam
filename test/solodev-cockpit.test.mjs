@@ -11,6 +11,12 @@ import { checkWriteFence } from '../dist/lib/host/runtime/fence.js';
 import { buildCleanRelayPack, createTaskSheet, generateHandoffSnapshot } from '../dist/lib/host/runtime/handoff.js';
 import { createNdjsonEventTracker, formatToolAction, loadLiveRuns } from '../dist/lib/host/runtime/live-runs.js';
 import {
+  SKILL_VERSION,
+  getSkillStatuses,
+  installSkill,
+  uninstallSkill,
+} from '../dist/lib/host/runtime/skill-installer.js';
+import {
   enqueueNightlyJob,
   hasIdleSubscriptionQuota,
   isWithinNightlyWindow,
@@ -415,4 +421,49 @@ test('NDJSON live-runs tracker streams tool calls, updates live-runs.json, and f
   assert.equal(done.run.status, 'done');
 
   fs.rmSync(home, { recursive: true, force: true });
+});
+
+test('skill-installer installs, runs wrapper, and uninstalls orchestrator Skill for Antigravity / Claude Code / Codex', () => {
+  const userHome = tmpDir('devteam-skill-home-');
+  const cliPath = path.resolve(process.cwd(), 'dist', 'bin', 'devteam.mjs');
+
+  // Simulate Antigravity installed locally
+  fs.mkdirSync(path.join(userHome, '.gemini'), { recursive: true });
+
+  const before = getSkillStatuses({ userHome });
+  assert.equal(before.skillVersion, SKILL_VERSION);
+  assert.equal(before.targets.length, 3);
+  assert.equal(before.targets.find((s) => s.id === 'antigravity').detected, true);
+  assert.equal(before.targets.find((s) => s.id === 'antigravity').installed, false);
+  assert.equal(before.targets.find((s) => s.id === 'claude-code').detected, false);
+  assert.equal(before.targets.find((s) => s.id === 'codex').detected, false);
+
+  for (const id of ['antigravity', 'claude-code', 'codex']) {
+    const res = installSkill(id, { userHome, cliPath });
+    assert.equal(res.ok, true);
+    assert.equal(res.version, SKILL_VERSION);
+    assert.ok(fs.existsSync(path.join(res.skillDir, 'SKILL.md')));
+    assert.ok(fs.existsSync(path.join(res.skillDir, 'scripts', 'dispatch-dsh.mjs')));
+    assert.ok(fs.existsSync(path.join(res.skillDir, 'references', 'task-template.md')));
+  }
+
+  // Execute the generated cross-platform wrapper with --help
+  const agyScript = path.join(userHome, '.gemini', 'config', 'skills', 'dsh-devteam', 'scripts', 'dispatch-dsh.mjs');
+  const helpOut = execFileSync(process.execPath, [agyScript, '--help'], { encoding: 'utf8' });
+  assert.match(helpOut, /dsh-devteam/);
+  assert.match(helpOut, /install-skill/);
+  assert.match(helpOut, /dispatch/);
+
+  // Uninstall codex cleanly without affecting antigravity or claude-code
+  const removed = uninstallSkill('codex', { userHome });
+  assert.equal(removed.ok, true);
+  assert.equal(removed.removed, true);
+
+  const after = getSkillStatuses({ userHome });
+  assert.equal(after.targets.find((s) => s.id === 'antigravity').installed, true);
+  assert.equal(after.targets.find((s) => s.id === 'antigravity').version, SKILL_VERSION);
+  assert.equal(after.targets.find((s) => s.id === 'claude-code').installed, true);
+  assert.equal(after.targets.find((s) => s.id === 'codex').installed, false);
+
+  fs.rmSync(userHome, { recursive: true, force: true });
 });

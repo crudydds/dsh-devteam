@@ -1,6 +1,6 @@
 // src/host/index.ts
-import fs20 from "node:fs";
-import path20 from "node:path";
+import fs21 from "node:fs";
+import path21 from "node:path";
 import { randomUUID as randomUUID3 } from "node:crypto";
 
 // src/shared/config.ts
@@ -5726,9 +5726,276 @@ function scanBoard(cfg, { home, sessions: injectedSessions, now = /* @__PURE__ *
   };
 }
 
-// src/cli/setup.ts
+// src/host/runtime/skill-installer.ts
 import fs19 from "node:fs";
+import os3 from "node:os";
 import path19 from "node:path";
+var SKILL_VERSION = "2.5.7";
+var TARGETS = [
+  {
+    id: "antigravity",
+    name: "Antigravity",
+    tagline: "Google Antigravity \u5168\u5C40\u6280\u80FD\uFF08~/.gemini/config/skills/dsh-devteam\uFF09",
+    detectDir: (h) => path19.join(h, ".gemini"),
+    skillDir: (h) => path19.join(h, ".gemini", "config", "skills", "dsh-devteam")
+  },
+  {
+    id: "claude-code",
+    name: "Claude Code",
+    tagline: "Anthropic Claude Code \u5168\u5C40\u6280\u80FD\uFF08~/.claude/skills/dsh-devteam\uFF09",
+    detectDir: (h) => path19.join(h, ".claude"),
+    skillDir: (h) => path19.join(h, ".claude", "skills", "dsh-devteam")
+  },
+  {
+    id: "codex",
+    name: "OpenAI Codex",
+    tagline: "OpenAI Codex CLI \u5168\u5C40\u6280\u80FD\uFF08~/.codex/skills/dsh-devteam\uFF09",
+    detectDir: (h) => path19.join(h, ".codex"),
+    skillDir: (h) => path19.join(h, ".codex", "skills", "dsh-devteam")
+  }
+];
+var posixPath = (p) => p.replace(/\\/g, "/");
+function readInstalledVersion(skillDir) {
+  try {
+    const raw = fs19.readFileSync(path19.join(skillDir, "SKILL.md"), "utf8");
+    const m = /^devteam-skill-version:\s*([0-9.]+)/m.exec(raw);
+    return m ? m[1] : "installed";
+  } catch {
+    return null;
+  }
+}
+function getSkillStatuses({ userHome = os3.homedir() } = {}) {
+  const cliPath = path19.join(KIT_ROOT, "dist", "bin", "devteam.mjs");
+  const targets = TARGETS.map((t) => {
+    const dir = t.skillDir(userHome);
+    const skillFile = path19.join(dir, "SKILL.md");
+    const installed = fs19.existsSync(skillFile);
+    return {
+      id: t.id,
+      name: t.name,
+      tagline: t.tagline,
+      detected: fs19.existsSync(t.detectDir(userHome)),
+      installed,
+      version: installed ? readInstalledVersion(dir) : null,
+      skillDir: dir,
+      skillFile
+    };
+  });
+  return { skillVersion: SKILL_VERSION, cliPath, targets };
+}
+function buildSkillMarkdown(target, scriptPosixPath) {
+  return `---
+name: dsh-devteam
+description: >-
+  Orchestrate DeepSeek Harness (DSH) and the local dsh-devteam multi-model plugin
+  (GLM, MiniMax, OpenCode Go, DeepSeek, OpenRouter, Kimi, etc.) from ${target.name}.
+  Use when the user wants ${target.name} to act as architect/lead/reviewer while delegating
+  scoped coding, refactoring, tests, cross-vendor review, or overnight batch tasks to DSH
+  via \`dsh headless --json\`, with live step-by-step progress visible in the DSH DevTeam Cockpit.
+devteam-skill-version: ${SKILL_VERSION}
+---
+
+# DSH DevTeam Orchestrator (${target.name} \xD7 DSH)
+
+Act as **Architect / Lead / Reviewer** (decomposition, micro-specs, diff review, integration),
+and delegate scoped coding, testing, and cross-vendor review to **DSH (\`dsh --profile headless --json\`)**
+backed by the user's local subscription pools and DevTeam budget guardrails.
+
+Helper script (zero external dependencies, cross-platform macOS & Windows):
+\`node "${scriptPosixPath}" <command>\`
+
+## Standard Workflow
+
+### 1. Check Live Subscription Quotas
+\`\`\`bash
+node "${scriptPosixPath}" quota
+\`\`\`
+Optionally refresh DSH routes if pool quotas shifted:
+\`\`\`bash
+node "${scriptPosixPath}" sync-routes
+\`\`\`
+
+### 2. Create a Crisp Task Sheet (\`tasks/T-NNN.md\`)
+Never send vague one-liners to DSH. Define explicit \`allow\` globs and \`verify\` commands (see [references/task-template.md](./references/task-template.md)):
+\`\`\`bash
+node "${scriptPosixPath}" create-task \\
+  --cwd "<repo_abs_path>" \\
+  --title "Implement feature X" \\
+  --role backend \\
+  --allow "src/**,test/**" \\
+  --verify "npm test" \\
+  --goal "Concise spec and edge cases"
+\`\`\`
+Roles: \`backend\`, \`backend_senior\`, \`frontend\`, \`frontend_quick\`, \`review\`, \`scout\`, \`verifier\`, \`architect\`.
+
+### 3. Dispatch to DSH Headless (with Live Cockpit Streaming)
+\`\`\`bash
+# Isolated git worktree coding task (branch task/T-NNN)
+node "${scriptPosixPath}" dispatch \\
+  --cwd "<repo_abs_path>" \\
+  --task T-001 \\
+  --role backend \\
+  --worktree
+
+# Readonly review / scout / verification task
+node "${scriptPosixPath}" dispatch \\
+  --cwd "<repo_abs_path>" \\
+  --role review \\
+  --readonly \\
+  --prompt "Review git diff main...task/T-001 for bugs, security issues, and missing tests."
+\`\`\`
+Live visibility:
+- Streams step & tool-call progress lines to \`stderr\` in real time.
+- Simultaneously writes telemetry to \`~/.dsh/devteam/live-runs.json\` so the user can watch live in **DSH Desktop \u2192 DevTeam \u2192 \u9879\u76EE\u9A7E\u9A76\u8231** (with a one-click Stop button).
+- Check or stop running workers anytime:
+  \`\`\`bash
+  node "${scriptPosixPath}" runs
+  node "${scriptPosixPath}" kill --id <runId>
+  \`\`\`
+
+### 4. Review, Clean Relay Rework, and Merge
+1. Inspect \`git -C "<repo>" diff --stat main...task/T-001\` and \`tasks/T-001.receipt.md\`.
+2. If rework is needed, generate a compact ~3\u20135K Clean Relay prompt instead of resuming a bloated session:
+   \`\`\`bash
+   node "${scriptPosixPath}" relay --cwd "<repo_abs_path>" --task T-001
+   \`\`\`
+3. Merge cleanly into \`main\`:
+   \`\`\`bash
+   node "${scriptPosixPath}" merge --cwd "<repo_abs_path>" --task T-001
+   \`\`\`
+
+### 5. Sync Project Progress to DSH Cockpit & Nightly Queue
+\`\`\`bash
+node "${scriptPosixPath}" handoff --cwd "<repo_abs_path>" --note "Completed T-001; next: T-002"
+node "${scriptPosixPath}" enqueue-nightly --cwd "<repo_abs_path>" --task T-002 --role backend
+\`\`\`
+
+## Guardrails
+- Always use \`--worktree\` for non-trivial edits so parallel DSH workers never collide on files.
+- Ensure the target repo has at least one git commit before using \`--worktree\`.
+- Never bypass user quotas, spend modes, or credentials \u2014 always dispatch through DSH's configured providers.
+`;
+}
+function buildDispatchWrapperScript(installedCliPath) {
+  const safeCli = posixPath(installedCliPath);
+  return `#!/usr/bin/env node
+// Auto-generated by dsh-devteam v${SKILL_VERSION} Skill Installer (cross-platform macOS / Windows / Linux).
+// Delegates cleanly to the installed \`dsh-devteam\` CLI bundle (zero external dependencies).
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+
+const INSTALLED_CLI = ${JSON.stringify(safeCli)};
+
+function resolveDevteamCli() {
+  const dshHome = process.env.DSH_HOME || path.join(os.homedir(), '.dsh');
+  const candidates = [
+    process.env.DEVTEAM_CLI,
+    process.env.DEVTEAM_ROOT ? path.join(process.env.DEVTEAM_ROOT, 'dist', 'bin', 'devteam.mjs') : null,
+    INSTALLED_CLI,
+    path.join(dshHome, 'profiles', 'desktop', 'node_modules', 'dsh-devteam', 'dist', 'bin', 'devteam.mjs'),
+    path.join(dshHome, 'profiles', 'web', 'node_modules', 'dsh-devteam', 'dist', 'bin', 'devteam.mjs'),
+    path.join(dshHome, 'profiles', 'headless', 'node_modules', 'dsh-devteam', 'dist', 'bin', 'devteam.mjs'),
+  ].filter(Boolean);
+
+  for (const c of candidates) {
+    if (fs.existsSync(c)) return c;
+  }
+  console.error('[dsh-devteam] Could not locate installed dsh-devteam CLI. Please reinstall dsh-devteam in DSH or set DEVTEAM_ROOT.');
+  process.exit(1);
+}
+
+const cli = resolveDevteamCli();
+const res = spawnSync(process.execPath, [cli, ...process.argv.slice(2)], {
+  stdio: 'inherit',
+  windowsHide: true,
+});
+process.exit(res.status ?? 1);
+`;
+}
+var TASK_TEMPLATE_MD = `# Task Sheet & Project Config Reference
+
+## Minimal \`tasks/T-NNN.md\`
+
+\`\`\`markdown
+---
+id: T-001
+title: "Implement feature X"
+role: backend
+risk: low
+workflow: standard
+allow: ["src/feature/**", "test/feature/**"]
+deny: ["package.json"]
+verify: ["npm test"]
+---
+
+# T-001 Implement feature X
+
+## \u76EE\u6807
+Clear functional outcome and edge cases.
+
+## \u5FAE\u89C4\u683C\uFF08Micro-Spec\uFF09
+- Input/Output contract or API shape
+- Key files to create/edit
+- Error handling requirements
+
+## \u9A8C\u6536\u6807\u51C6
+- [ ] Core logic implemented within \`allow\` scope
+- [ ] Unit tests added and passing
+- [ ] Write \`tasks/T-001.receipt.md\` with \`\u72B6\u6001: \u5B8C\u6210\` and verification summary
+\`\`\`
+
+## Optional Project-Local \`.devteam.yml\`
+
+\`\`\`yaml
+# workflowMode: fast | standard | strict
+workflowMode: standard
+leadWritable:
+  - docs/**
+  - tasks/**
+  - README.md
+\`\`\`
+`;
+function installSkill(targetId, { userHome = os3.homedir(), cliPath } = {}) {
+  const target = TARGETS.find((t) => t.id === targetId);
+  if (!target) throw new Error(`\u672A\u77E5\u76EE\u6807\u5BA2\u6237\u7AEF\uFF1A${targetId}`);
+  const dir = target.skillDir(userHome);
+  const scriptsDir = path19.join(dir, "scripts");
+  const refsDir = path19.join(dir, "references");
+  fs19.mkdirSync(scriptsDir, { recursive: true });
+  fs19.mkdirSync(refsDir, { recursive: true });
+  const scriptFile = path19.join(scriptsDir, "dispatch-dsh.mjs");
+  const resolvedCli = cliPath || path19.join(KIT_ROOT, "dist", "bin", "devteam.mjs");
+  fs19.writeFileSync(path19.join(dir, "SKILL.md"), buildSkillMarkdown(target, posixPath(scriptFile)), "utf8");
+  fs19.writeFileSync(scriptFile, buildDispatchWrapperScript(resolvedCli), "utf8");
+  fs19.writeFileSync(path19.join(refsDir, "task-template.md"), TASK_TEMPLATE_MD, "utf8");
+  try {
+    fs19.chmodSync(scriptFile, 493);
+  } catch {
+  }
+  return {
+    ok: true,
+    target: targetId,
+    skillDir: dir,
+    version: SKILL_VERSION,
+    message: `\u5DF2\u5B89\u88C5 dsh-devteam Skill (v${SKILL_VERSION}) \u5230 ${target.name}\uFF08${dir}\uFF09`
+  };
+}
+function uninstallSkill(targetId, { userHome = os3.homedir() } = {}) {
+  const target = TARGETS.find((t) => t.id === targetId);
+  if (!target) throw new Error(`\u672A\u77E5\u76EE\u6807\u5BA2\u6237\u7AEF\uFF1A${targetId}`);
+  const dir = target.skillDir(userHome);
+  if (!fs19.existsSync(dir)) {
+    return { ok: true, target: targetId, removed: false, message: `${target.name} \u672A\u5B89\u88C5\u6B64 Skill` };
+  }
+  fs19.rmSync(dir, { recursive: true, force: true });
+  return { ok: true, target: targetId, removed: true, message: `\u5DF2\u4ECE ${target.name} \u5378\u8F7D dsh-devteam Skill` };
+}
+
+// src/cli/setup.ts
+import fs20 from "node:fs";
+import path20 from "node:path";
 var BLOCK_START = "# >>> DEVTEAM-V2-MANAGED-START >>>";
 var BLOCK_END = "# <<< DEVTEAM-V2-MANAGED-END <<<";
 async function planProfilePatch(cfg, { profile = "desktop", home, probe = true, fetchImpl } = {}) {
@@ -5807,12 +6074,12 @@ async function runSetup({
 } = {}) {
   const cfg = loadConfig({ file: configFile, home });
   const plan = await planProfilePatch(cfg, { profile, home, probe });
-  const patchFile = path19.join(dshHome(home), "profiles", profile, "cordis.patch.yml");
+  const patchFile = path20.join(dshHome(home), "profiles", profile, "cordis.patch.yml");
   if (!dryRun) {
-    fs19.mkdirSync(path19.dirname(patchFile), { recursive: true });
-    const prev = fs19.existsSync(patchFile) ? fs19.readFileSync(patchFile, "utf8") : "";
-    if (prev) fs19.writeFileSync(`${patchFile}.bak-${Date.now()}`, prev, "utf8");
-    fs19.writeFileSync(patchFile, applyManagedBlock(prev, plan.yamlBlock), "utf8");
+    fs20.mkdirSync(path20.dirname(patchFile), { recursive: true });
+    const prev = fs20.existsSync(patchFile) ? fs20.readFileSync(patchFile, "utf8") : "";
+    if (prev) fs20.writeFileSync(`${patchFile}.bak-${Date.now()}`, prev, "utf8");
+    fs20.writeFileSync(patchFile, applyManagedBlock(prev, plan.yamlBlock), "utf8");
   }
   return { patchFile, kitRoot: KIT_ROOT, dryRun, ...plan };
 }
@@ -6319,6 +6586,37 @@ function createApiHandler({
         invalidateBoard();
         return sendJson(res, result.ok ? 200 : 400, result);
       }
+      if (rest === "/skills" && req.method === "GET") {
+        return sendJson(res, 200, { ok: true, ...getSkillStatuses() });
+      }
+      if (rest === "/skills/install" && req.method === "POST") {
+        const body = await readJsonBody(req);
+        const raw = String(body.target || "").trim();
+        const validIds = ["antigravity", "claude-code", "codex"];
+        let targets = [];
+        if (raw === "all") {
+          targets = validIds;
+        } else if (raw === "detected") {
+          const st = getSkillStatuses();
+          targets = st.targets.filter((t) => t.detected).map((t) => t.id);
+          if (!targets.length) targets = validIds;
+        } else if (validIds.includes(raw)) {
+          targets = [raw];
+        } else {
+          return sendJson(res, 400, { ok: false, error: `\u672A\u77E5\u76EE\u6807\u5BA2\u6237\u7AEF\uFF1A${raw}` });
+        }
+        const results = targets.map((t) => installSkill(t));
+        return sendJson(res, 200, { ok: true, results, ...getSkillStatuses() });
+      }
+      if (rest === "/skills/uninstall" && req.method === "POST") {
+        const body = await readJsonBody(req);
+        const raw = String(body.target || "").trim();
+        if (!["antigravity", "claude-code", "codex"].includes(raw)) {
+          return sendJson(res, 400, { ok: false, error: `\u672A\u77E5\u76EE\u6807\u5BA2\u6237\u7AEF\uFF1A${raw}` });
+        }
+        const result = uninstallSkill(raw);
+        return sendJson(res, 200, { ...result, ...getSkillStatuses() });
+      }
       if (rest === "/setup/sync" && req.method === "POST") {
         const body = await readJsonBody(req);
         const profile = String(body.profile || cfg.dsh?.providersFromProfile || "desktop").trim();
@@ -6360,11 +6658,11 @@ var userMessage = (text) => Object.freeze({
   source: Object.freeze({ kind: "user" })
 });
 function createLogger(home, customFile) {
-  const file = customFile || path20.join(dshHome(home), "devteam", "runtime.log");
+  const file = customFile || path21.join(dshHome(home), "devteam", "runtime.log");
   return (event, data = {}) => {
     try {
-      fs20.mkdirSync(path20.dirname(file), { recursive: true });
-      fs20.appendFileSync(file, JSON.stringify({ t: (/* @__PURE__ */ new Date()).toISOString(), event, ...data }) + "\n", "utf8");
+      fs21.mkdirSync(path21.dirname(file), { recursive: true });
+      fs21.appendFileSync(file, JSON.stringify({ t: (/* @__PURE__ */ new Date()).toISOString(), event, ...data }) + "\n", "utf8");
     } catch {
     }
   };
