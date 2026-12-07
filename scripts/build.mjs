@@ -66,6 +66,7 @@ const testLibOptions = {
     path.join(ROOT, 'src/shared/repo.ts'),
     path.join(ROOT, 'src/shared/schema.ts'),
     path.join(ROOT, 'src/host/providers/registry.ts'),
+    path.join(ROOT, 'src/host/providers/env.ts'),
     path.join(ROOT, 'src/host/providers/discover.ts'),
     path.join(ROOT, 'src/host/providers/adapters/zhipu-glm.ts'),
     path.join(ROOT, 'src/host/providers/adapters/minimax.ts'),

@@ -371,7 +371,7 @@ function parseProvidersFromYaml(text) {
   let modelsIndent = -1;
   let curModel = null;
   let curSubKey = null;
-  const stripQuotes = (s) => {
+  const stripQuotes2 = (s) => {
     const t = s.trim();
     return t.startsWith('"') && t.endsWith('"') || t.startsWith("'") && t.endsWith("'") ? t.slice(1, -1) : t;
   };
@@ -396,7 +396,7 @@ function parseProvidersFromYaml(text) {
     if (indent <= providersIndent) break;
     if ((curProvIndent === -1 || indent === curProvIndent) && !trimmed.startsWith("- ") && trimmed.endsWith(":")) {
       curProvIndent = indent;
-      const pName = stripQuotes(trimmed.slice(0, -1));
+      const pName = stripQuotes2(trimmed.slice(0, -1));
       curProvider = { models: [] };
       providers[pName] = curProvider;
       inModels = false;
@@ -419,19 +419,19 @@ function parseProvidersFromYaml(text) {
     }
     if (!inModels) {
       const m = /^([a-zA-Z0-9_-]+):\s*(.+)$/.exec(trimmed);
-      if (m) curProvider[m[1]] = stripQuotes(m[2]);
+      if (m) curProvider[m[1]] = stripQuotes2(m[2]);
       continue;
     }
     if (trimmed.startsWith("- ")) {
       if (curSubKey === "input" && curModel) {
-        curModel.input.push(stripQuotes(trimmed.slice(2)));
+        curModel.input.push(stripQuotes2(trimmed.slice(2)));
         continue;
       }
       curModel = { input: [], reasoningEfforts: {} };
       curProvider.models.push(curModel);
       curSubKey = null;
       const kv2 = /^([a-zA-Z0-9_-]+):\s*(.*)$/.exec(trimmed.slice(2).trim());
-      if (kv2) applyModelField(curModel, kv2[1], kv2[2], stripQuotes);
+      if (kv2) applyModelField(curModel, kv2[1], kv2[2], stripQuotes2);
       continue;
     }
     if (!curModel) continue;
@@ -458,21 +458,21 @@ function parseProvidersFromYaml(text) {
         }
       } else {
         curSubKey = null;
-        applyModelField(curModel, k, v, stripQuotes);
+        applyModelField(curModel, k, v, stripQuotes2);
       }
     }
   }
   return providers;
 }
-function applyModelField(model, key, rawVal, stripQuotes) {
+function applyModelField(model, key, rawVal, stripQuotes2) {
   const val = rawVal.trim();
   if (key === "id" || key === "name") {
-    model[key] = stripQuotes(val);
+    model[key] = stripQuotes2(val);
   } else if (key === "contextWindow" || key === "maxTokens") {
     const n = Number(val);
     if (Number.isFinite(n) && n > 0) model[key] = n;
   } else if (key === "input" && val.startsWith("[") && val.endsWith("]")) {
-    model.input = val.slice(1, -1).split(",").map(stripQuotes).filter(Boolean);
+    model.input = val.slice(1, -1).split(",").map(stripQuotes2).filter(Boolean);
   }
 }
 function channelCapabilities(cfg, home) {
@@ -2144,8 +2144,41 @@ function buildUsageAnalytics(cfg, {
 // src/host/providers/env.ts
 import fs8 from "node:fs";
 import path8 from "node:path";
+function stripQuotes(s) {
+  const t = s.trim();
+  if (t.length >= 2 && (t[0] === '"' && t.at(-1) === '"' || t[0] === "'" && t.at(-1) === "'")) {
+    return t.slice(1, -1);
+  }
+  return t;
+}
 function readEnvFile(home) {
-  const file = path8.join(dshHome(home), ".env");
+  const base = dshHome(home);
+  const candidates = [
+    path8.join(base, ".env"),
+    path8.join(base, "profiles", "desktop", ".env"),
+    path8.join(base, "profiles", "web", ".env")
+  ];
+  const map = {};
+  for (const file of candidates) {
+    let text;
+    try {
+      text = fs8.readFileSync(file, "utf8");
+    } catch {
+      continue;
+    }
+    for (const raw of text.split(/\r?\n/)) {
+      const line = raw.trim();
+      if (!line || line.startsWith("#") || !line.includes("=")) continue;
+      const idx = line.indexOf("=");
+      const key = line.slice(0, idx).trim();
+      const val = stripQuotes(line.slice(idx + 1));
+      if (key && val && !map[key]) map[key] = val;
+    }
+  }
+  return map;
+}
+function readDshCredentialsYaml(home) {
+  const file = path8.join(dshHome(home), ".credentials.yaml");
   const map = {};
   let text;
   try {
@@ -2153,25 +2186,91 @@ function readEnvFile(home) {
   } catch {
     return map;
   }
-  for (const raw of text.split(/\r?\n/)) {
-    const line = raw.trim();
-    if (!line || line.startsWith("#") || !line.includes("=")) continue;
-    const idx = line.indexOf("=");
-    const key = line.slice(0, idx).trim();
-    let val = line.slice(idx + 1).trim();
-    if (val.length >= 2 && (val[0] === '"' && val.at(-1) === '"' || val[0] === "'" && val.at(-1) === "'")) {
-      val = val.slice(1, -1);
+  const lines = text.split(/\r?\n/);
+  let inRefs = false;
+  let refsIndent = -1;
+  let pendingKey = null;
+  for (const raw of lines) {
+    const trimmed = raw.trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+    const indent = raw.search(/\S/);
+    if (indent === 0 && /^refs:\s*(\{.*\})?$/.test(trimmed)) {
+      inRefs = true;
+      refsIndent = -1;
+      pendingKey = null;
+      const inline = trimmed.slice(5).trim();
+      if (inline.startsWith("{") && inline.endsWith("}")) {
+        try {
+          const obj = JSON.parse(inline);
+          for (const [k, v] of Object.entries(obj)) {
+            if (typeof v === "string" && v.trim()) map[k] = v.trim();
+          }
+        } catch {
+        }
+        inRefs = false;
+      }
+      continue;
     }
-    if (key && val) map[key] = val;
+    if (!inRefs) continue;
+    if (indent === 0) break;
+    if (refsIndent === -1) refsIndent = indent;
+    if (indent === refsIndent) {
+      pendingKey = null;
+      const idx = trimmed.indexOf(":");
+      if (idx <= 0) continue;
+      const k = stripQuotes(trimmed.slice(0, idx));
+      const rest = trimmed.slice(idx + 1).trim();
+      if (!rest) {
+        pendingKey = k;
+      } else if (rest.startsWith("{") && rest.endsWith("}")) {
+        try {
+          const obj = JSON.parse(rest);
+          const v = obj?.value ?? obj?.secret ?? obj?.apiKey;
+          if (typeof v === "string" && v.trim()) map[k] = v.trim();
+        } catch {
+        }
+      } else {
+        const val = stripQuotes(rest);
+        if (k && val) map[k] = val;
+      }
+    } else if (pendingKey && indent > refsIndent) {
+      const m = /^(?:value|secret|apiKey|token):\s*(.+)$/.exec(trimmed);
+      if (m) {
+        const val = stripQuotes(m[1]);
+        if (val) map[pendingKey] = val;
+        pendingKey = null;
+      }
+    }
   }
   return map;
+}
+function readInlineProfileApiKeys(home) {
+  const out = {};
+  try {
+    const providers = readProfileProviders(void 0, home);
+    for (const [provName, spec] of Object.entries(providers)) {
+      const lit = typeof spec?.apiKey === "string" ? spec.apiKey.trim() : "";
+      if (!lit) continue;
+      if (typeof spec?.apiKeyEnv === "string" && spec.apiKeyEnv.trim()) {
+        out[spec.apiKeyEnv.trim()] = lit;
+      }
+      out[provName] = lit;
+    }
+  } catch {
+  }
+  return out;
 }
 function resolveSecret(envName, { home, env = process.env } = {}) {
   if (!envName) return null;
   const direct = (env[envName] || "").trim();
   if (direct) return direct;
-  const fileMap = readEnvFile(home);
-  return (fileMap[envName] || "").trim() || null;
+  const envFileMap = readEnvFile(home);
+  if (envFileMap[envName]) return envFileMap[envName];
+  const credMap = readDshCredentialsYaml(home);
+  if (credMap[envName]) return credMap[envName];
+  const inlineMap = readInlineProfileApiKeys(home);
+  if (inlineMap[envName]) return inlineMap[envName];
+  return null;
 }
 function maskSecret(value) {
   if (!value) return null;
@@ -3389,7 +3488,7 @@ function pickRepresentativeModels(models, maxPerProvider = 4) {
 function discoverDshResources({ home, profile } = {}) {
   const profileProviders = readProfileProviders(void 0, home, profile);
   const allowed = readProfileAllowedModels(home, profile || "desktop");
-  const envMap = { ...readEnvFile(home), ...process.env };
+  const envMap = { ...readDshCredentialsYaml(home), ...readEnvFile(home), ...process.env };
   const out = [];
   const seenPools = /* @__PURE__ */ new Set();
   for (const [provName, spec] of Object.entries(profileProviders)) {

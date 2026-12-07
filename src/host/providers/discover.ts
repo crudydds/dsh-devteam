@@ -12,7 +12,7 @@ import {
   saveConfig,
 } from '../../shared/config';
 import { defaultWorkspaceRoots } from '../../shared/platform';
-import { readEnvFile } from './env';
+import { readDshCredentialsYaml, readEnvFile } from './env';
 import type { ChannelConfig, DevTeamConfig, PoolConfig, RoleConfig } from '../../types/model';
 
 const DEFAULT_ERROR_PATTERNS = {
@@ -320,7 +320,7 @@ function pickRepresentativeModels(models: DiscoveredProviderMeta['models'], maxP
 export function discoverDshResources({ home, profile }: { home?: string; profile?: string } = {}): DiscoveredProviderMeta[] {
   const profileProviders = readProfileProviders(undefined, home, profile);
   const allowed = readProfileAllowedModels(home, profile || 'desktop');
-  const envMap = { ...readEnvFile(home), ...process.env };
+  const envMap = { ...readDshCredentialsYaml(home), ...readEnvFile(home), ...process.env };
 
   const out: DiscoveredProviderMeta[] = [];
   const seenPools = new Set<string>();

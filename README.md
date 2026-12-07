@@ -20,17 +20,17 @@
 
 **macOS / Linux：**
 ```bash
-dsh plugin --profile desktop add github:crudydds/dsh-devteam#v2.5.1
+dsh plugin --profile desktop add github:crudydds/dsh-devteam#v2.5.2
 ```
 
 **Windows (PowerShell)：**
 ```powershell
-dsh plugin --profile desktop add github:crudydds/dsh-devteam#v2.5.1
+dsh plugin --profile desktop add github:crudydds/dsh-devteam#v2.5.2
 ```
 
 > 如需在无头 CLI（`dsh headless`）中也启用 DevTeam 护栏与路由，再执行一次：
 > ```bash
-> dsh plugin --profile headless add github:crudydds/dsh-devteam#v2.5.1
+> dsh plugin --profile headless add github:crudydds/dsh-devteam#v2.5.2
 > ```
 
 ### 方式 2：从 npm 安装（发布至 npm 后）

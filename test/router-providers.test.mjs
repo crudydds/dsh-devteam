@@ -8,6 +8,7 @@ import { bindingWindow, parkPool } from '../dist/lib/shared/state.js';
 import { classifyFailure, parseResetTime } from '../dist/lib/shared/classify.js';
 import { pickChannel } from '../dist/lib/host/runtime/router.js';
 import { loadAdapters, probeOnePool, userProvidersDir } from '../dist/lib/host/providers/registry.js';
+import { readDshCredentialsYaml, resolveSecret } from '../dist/lib/host/providers/env.js';
 import genericHttp from '../dist/lib/host/providers/adapters/generic-http.js';
 import minimax from '../dist/lib/host/providers/adapters/minimax.js';
 import zhipu from '../dist/lib/host/providers/adapters/zhipu-glm.js';
@@ -200,6 +201,43 @@ test('extended built-in adapters (OpenRouter, Moonshot Kimi, SiliconFlow, New-AP
   });
   assert.equal(oaiRes.windows[0].remaining, 0.75);
   assert.match(oaiRes.note, /2 个模型/);
+
+  fs.rmSync(home, { recursive: true, force: true });
+});
+
+test('resolveSecret reads DSH native .credentials.yaml refs (plain, quoted, nested) and inline profile apiKey', () => {
+  const home = tmpHome();
+  fs.writeFileSync(path.join(home, '.credentials.yaml'), [
+    'version: 1',
+    'records:',
+    '  client-connection/browser-session:',
+    '    kind: token',
+    'refs:',
+    '  ZAI_CODING_CN_API_KEY: zai-plain-secret-1234',
+    '  MINIMAX_CN_API_KEY: "mm-quoted-secret-5678"',
+    '  OPENCODE_CONSOLE_TOKEN:',
+    '    value: oc-nested-secret-9012',
+  ].join('\n'), 'utf8');
+
+  const patchDir = path.join(home, 'profiles', 'desktop');
+  fs.mkdirSync(patchDir, { recursive: true });
+  fs.writeFileSync(path.join(patchDir, 'cordis.patch.yml'), [
+    '- id: llm-pi-ai',
+    '  name: "@deepseek-ai/dsh-llm-pi-ai"',
+    '  config:',
+    '    providers:',
+    '      { "custom-relay": { "apiKeyEnv": "CUSTOM_RELAY_KEY", "apiKey": "lit-inline-key-99", "models": [{ "id": "m1" }] } }',
+  ].join('\n'), 'utf8');
+
+  const refs = readDshCredentialsYaml(home);
+  assert.equal(refs.ZAI_CODING_CN_API_KEY, 'zai-plain-secret-1234');
+  assert.equal(refs.MINIMAX_CN_API_KEY, 'mm-quoted-secret-5678');
+  assert.equal(refs.OPENCODE_CONSOLE_TOKEN, 'oc-nested-secret-9012');
+
+  assert.equal(resolveSecret('ZAI_CODING_CN_API_KEY', { home, env: {} }), 'zai-plain-secret-1234');
+  assert.equal(resolveSecret('MINIMAX_CN_API_KEY', { home, env: {} }), 'mm-quoted-secret-5678');
+  assert.equal(resolveSecret('OPENCODE_CONSOLE_TOKEN', { home, env: {} }), 'oc-nested-secret-9012');
+  assert.equal(resolveSecret('CUSTOM_RELAY_KEY', { home, env: {} }), 'lit-inline-key-99');
 
   fs.rmSync(home, { recursive: true, force: true });
 });
