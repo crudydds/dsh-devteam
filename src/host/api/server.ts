@@ -9,6 +9,7 @@ import { scanSessions } from '../analytics/scanner';
 import { scanBoard } from '../analytics/board';
 import { buildCleanRelayPack, createTaskSheet, generateHandoffSnapshot, inspectTaskDetail, mergeTaskBranch } from '../runtime/handoff';
 import { enqueueNightlyJob, loadNightlyQueue, removeNightlyJob } from '../runtime/nightly';
+import { killLiveRun, loadLiveRuns } from '../runtime/live-runs';
 import { runSetup } from '../../cli/setup';
 import type { DshHostContext } from '../../types/dsh';
 import type { DevTeamConfig, ProbeSnapshot, ProviderAdapter } from '../../types/model';
@@ -531,6 +532,19 @@ export function createApiHandler({
         const resRun = await nightlyScheduler.runNext({ force: true });
         invalidateBoard();
         return sendJson(res, 200, { ok: resRun.started, ...resRun });
+      }
+
+      if (rest === '/runs' && req.method === 'GET') {
+        return sendJson(res, 200, { ok: true, runs: loadLiveRuns(home) });
+      }
+
+      if (rest === '/runs/kill' && req.method === 'POST') {
+        const body = await readJsonBody(req);
+        const id = String(body.id || '').trim();
+        if (!id) return sendJson(res, 400, { ok: false, error: '需要 id' });
+        const result = killLiveRun(id, home);
+        invalidateBoard();
+        return sendJson(res, result.ok ? 200 : 400, result);
       }
 
       if (rest === '/setup/sync' && req.method === 'POST') {

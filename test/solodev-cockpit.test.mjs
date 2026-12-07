@@ -9,6 +9,7 @@ import { normalizeConfig, saveConfig } from '../dist/lib/shared/config.js';
 import { computeWindowUrgency, pickChannel } from '../dist/lib/host/runtime/router.js';
 import { checkWriteFence } from '../dist/lib/host/runtime/fence.js';
 import { buildCleanRelayPack, createTaskSheet, generateHandoffSnapshot } from '../dist/lib/host/runtime/handoff.js';
+import { createNdjsonEventTracker, formatToolAction, loadLiveRuns } from '../dist/lib/host/runtime/live-runs.js';
 import {
   enqueueNightlyJob,
   hasIdleSubscriptionQuota,
@@ -375,4 +376,43 @@ test('handoff snapshot, task creation, clean relay pack, nightly queue, and Cock
 
   fs.rmSync(home, { recursive: true, force: true });
   fs.rmSync(codeRoot, { recursive: true, force: true });
+});
+
+test('NDJSON live-runs tracker streams tool calls, updates live-runs.json, and finishes cleanly', () => {
+  const home = tmpDir('devteam-liverun-');
+  const lines = [];
+  const tracker = createNdjsonEventTracker({
+    id: 'run-demo',
+    source: 'antigravity',
+    pid: process.pid,
+    workspacePath: '/tmp/demo-app',
+    workspaceTitle: 'demo-app',
+    taskId: 'T-008',
+    role: 'backend',
+    home,
+    onProgress: (l) => lines.push(l),
+  });
+
+  assert.equal(formatToolAction('read', { file_path: 'src/app.ts' }), 'read src/app.ts');
+  assert.equal(formatToolAction('bash', { command: 'npm test' }), 'bash: npm test');
+
+  tracker.feed('{"type":"session","sessionId":"sess-1"}\n');
+  tracker.feed('{"type":"status","phase":"step_start","turn":1,"step":1}\n');
+  tracker.feed('{"type":"tool_call","tool":"read","input":{"file_path":"package.json"}}\n');
+  tracker.feed('{"type":"status","phase":"step_end","turn":1,"step":1,"usage":{"inputTokens":6000,"cacheReadTokens":12000,"outputTokens":100,"totalTokens":18100}}\n');
+  tracker.feed('{"type":"final","text":"2.5.5"}\n');
+
+  const mid = loadLiveRuns(home);
+  assert.equal(mid.length, 1);
+  assert.equal(mid[0].status, 'running');
+  assert.equal(mid[0].step, 1);
+  assert.equal(mid[0].promptTokens, 18000);
+  assert.match(mid[0].currentAction, /read package\.json/);
+  assert.ok(lines.some((l) => l.includes('read package.json')));
+
+  const done = tracker.finish(0);
+  assert.equal(done.finalText, '2.5.5');
+  assert.equal(done.run.status, 'done');
+
+  fs.rmSync(home, { recursive: true, force: true });
 });

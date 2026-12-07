@@ -1297,6 +1297,7 @@ ${budget.hint}` : ""}` : "";
       enqueueNightly: false
     });
     const [nightlyOpen, setNightlyOpen] = useState(false);
+    const [expandedRun, setExpandedRun] = useState({});
     const scrollerRef = useRef(null);
     const flash = (text, color = COLORS.ok) => {
       setToast({ text, color });
@@ -1317,14 +1318,28 @@ ${budget.hint}` : ""}` : "";
     useEffect(() => {
       register?.("board", () => load(true));
     }, [register, load]);
+    const hasRunningWorker = Boolean((data?.liveRuns || []).some((r) => r.status === "running"));
     useEffect(() => {
       if (!autoLive) return;
+      const ms = hasRunningWorker ? 2500 : 5e3;
       const id = setInterval(() => {
         if (typeof document !== "undefined" && document.hidden) return;
-        void load(false);
-      }, 5e3);
+        void load(hasRunningWorker);
+      }, ms);
       return () => clearInterval(id);
-    }, [autoLive, load]);
+    }, [autoLive, hasRunningWorker, load]);
+    const stopLiveRun = async (runId) => {
+      setBusyAction(`kill:${runId}`);
+      try {
+        const res = await apiPost("/runs/kill", { id: runId });
+        flash(res.message || "\u5DF2\u505C\u6B62\u5B50\u4EE3\u7406", COLORS.warn);
+        await load(true);
+      } catch (e) {
+        flash(`\u505C\u6B62\u5931\u8D25\uFF1A${e.message}`, COLORS.danger);
+      } finally {
+        setBusyAction(null);
+      }
+    };
     const openTask = async (task) => {
       setSelectedTask(task);
       setTaskDetail(null);
@@ -1455,6 +1470,8 @@ ${budget.hint}` : ""}` : "";
     if (!data) return /* @__PURE__ */ react_default.createElement("div", { style: { padding: 36, textAlign: "center", color: SURFACE.subtleText } }, "\u6B63\u5728\u626B\u63CF\u5168\u90E8\u9879\u76EE\u5B9E\u65F6\u72B6\u6001\u2026");
     const pulses = data.projectPulses || [];
     const needsMe = (data.needsMe || []).filter((n) => workspace === "all" || n.workspace === workspace);
+    const liveRuns = (data.liveRuns || []).filter((r) => workspace === "all" || r.workspaceTitle === workspace);
+    const activeRunCount = liveRuns.filter((r) => r.status === "running").length;
     const nightlyQueue = data.nightlyQueue || [];
     const queuedCount = nightlyQueue.filter((j) => j.status === "queued" || j.status === "running").length;
     const columns = (data.columns || []).map((col) => ({
@@ -1468,7 +1485,50 @@ ${budget.hint}` : ""}` : "";
       setCreateForm((f) => ({ ...f, workspacePath: wsPath || pulses[0]?.path || "" }));
       setCreateOpen(true);
     };
-    return /* @__PURE__ */ react_default.createElement("div", { style: { display: "flex", flexDirection: "column", gap: 18 } }, /* @__PURE__ */ react_default.createElement("div", { style: S.between }, /* @__PURE__ */ react_default.createElement("div", { style: S.row }, /* @__PURE__ */ react_default.createElement(Pill, { color: autoLive ? COLORS.ok : COLORS.muted, dot: true }, autoLive ? "\u5B9E\u65F6\u540C\u6B65\u4E2D (5s)" : "\u5DF2\u6682\u505C\u81EA\u52A8\u540C\u6B65"), /* @__PURE__ */ react_default.createElement("button", { type: "button", onClick: () => setAutoLive((v) => !v), style: { ...S.btn, height: 26, fontSize: 11.5 } }, autoLive ? "\u6682\u505C" : "\u6062\u590D"), /* @__PURE__ */ react_default.createElement("span", { style: { fontSize: 11.5, color: SURFACE.faintText } }, "\u66F4\u65B0\u4E8E ", fmtShortTime(data.generatedAt)), toast && /* @__PURE__ */ react_default.createElement(Pill, { color: toast.color }, toast.text)), /* @__PURE__ */ react_default.createElement("div", { style: S.row }, /* @__PURE__ */ react_default.createElement("button", { type: "button", onClick: () => setNightlyOpen(true), style: S.btn }, "\u{1F319} \u591C\u95F4\u961F\u5217 (", queuedCount, ")"), /* @__PURE__ */ react_default.createElement("button", { type: "button", onClick: () => openCreateFor(), style: { ...S.btn, ...S.btnPrimary } }, "+ \u65B0\u5EFA\u4EFB\u52A1"))), /* @__PURE__ */ react_default.createElement("div", { style: {
+    return /* @__PURE__ */ react_default.createElement("div", { style: { display: "flex", flexDirection: "column", gap: 18 } }, /* @__PURE__ */ react_default.createElement("div", { style: S.between }, /* @__PURE__ */ react_default.createElement("div", { style: S.row }, /* @__PURE__ */ react_default.createElement(Pill, { color: autoLive ? COLORS.ok : COLORS.muted, dot: true }, autoLive ? hasRunningWorker ? "\u5B9E\u65F6\u76F4\u64AD\u4E2D (2.5s)" : "\u5B9E\u65F6\u540C\u6B65\u4E2D (5s)" : "\u5DF2\u6682\u505C\u81EA\u52A8\u540C\u6B65"), /* @__PURE__ */ react_default.createElement("button", { type: "button", onClick: () => setAutoLive((v) => !v), style: { ...S.btn, height: 26, fontSize: 11.5 } }, autoLive ? "\u6682\u505C" : "\u6062\u590D"), /* @__PURE__ */ react_default.createElement("span", { style: { fontSize: 11.5, color: SURFACE.faintText } }, "\u66F4\u65B0\u4E8E ", fmtShortTime(data.generatedAt)), toast && /* @__PURE__ */ react_default.createElement(Pill, { color: toast.color }, toast.text)), /* @__PURE__ */ react_default.createElement("div", { style: S.row }, /* @__PURE__ */ react_default.createElement("button", { type: "button", onClick: () => setNightlyOpen(true), style: S.btn }, "\u{1F319} \u591C\u95F4\u961F\u5217 (", queuedCount, ")"), /* @__PURE__ */ react_default.createElement("button", { type: "button", onClick: () => openCreateFor(), style: { ...S.btn, ...S.btnPrimary } }, "+ \u65B0\u5EFA\u4EFB\u52A1"))), liveRuns.length > 0 && /* @__PURE__ */ react_default.createElement("div", { style: {
+      ...S.card,
+      borderColor: activeRunCount ? tint(COLORS.ok, 45) : SURFACE.border,
+      background: activeRunCount ? tint(COLORS.ok, 4) : SURFACE.card
+    } }, /* @__PURE__ */ react_default.createElement("div", { style: { ...S.between, marginBottom: 10 } }, /* @__PURE__ */ react_default.createElement("div", { style: S.row }, /* @__PURE__ */ react_default.createElement("strong", { style: { fontSize: 13.5 } }, "\u{1F7E2} Subagent \u5B9E\u65F6\u52A8\u6001\uFF08Live Workers\uFF09"), /* @__PURE__ */ react_default.createElement(Pill, { color: activeRunCount ? COLORS.ok : COLORS.muted, dot: true }, activeRunCount ? `${activeRunCount} \u4E2A\u6B63\u5728\u5E72\u6D3B` : `\u8FD1 2 \u5C0F\u65F6 ${liveRuns.length} \u6761\u8BB0\u5F55`)), /* @__PURE__ */ react_default.createElement("span", { style: { fontSize: 11.5, color: SURFACE.subtleText } }, "Antigravity \u6307\u6325\u4E0E\u591C\u95F4\u961F\u5217\u4EFB\u52A1\u5B9E\u65F6\u6D41\u5F0F\u76F4\u64AD")), /* @__PURE__ */ react_default.createElement("div", { style: { display: "flex", flexDirection: "column", gap: 8 } }, liveRuns.slice(0, 6).map((r) => {
+      const running = r.status === "running";
+      const stColor = running ? COLORS.ok : r.status === "done" ? COLORS.info : r.status === "stopped" ? COLORS.warn : COLORS.danger;
+      const stLabel = running ? "\u8FD0\u884C\u4E2D" : r.status === "done" ? "\u5DF2\u5B8C\u6210" : r.status === "stopped" ? "\u5DF2\u505C\u6B62" : "\u5F02\u5E38\u9000\u51FA";
+      const open = expandedRun[r.id] ?? running;
+      return /* @__PURE__ */ react_default.createElement("div", { key: r.id, style: {
+        padding: "9px 12px",
+        borderRadius: 9,
+        background: SURFACE.elevated,
+        border: `1px solid ${running ? tint(COLORS.ok, 38) : SURFACE.border}`
+      } }, /* @__PURE__ */ react_default.createElement("div", { style: S.between }, /* @__PURE__ */ react_default.createElement("div", { style: { ...S.row, gap: 7, flexWrap: "wrap" } }, /* @__PURE__ */ react_default.createElement(Pill, { color: stColor, dot: true }, stLabel), /* @__PURE__ */ react_default.createElement(Pill, { color: COLORS.violet }, r.source === "nightly" ? "\u591C\u95F4\u961F\u5217" : "Antigravity"), /* @__PURE__ */ react_default.createElement("strong", { style: { fontSize: 12.5 } }, r.workspaceTitle), r.taskId && /* @__PURE__ */ react_default.createElement(Pill, { color: COLORS.info }, r.taskId), /* @__PURE__ */ react_default.createElement(Pill, { color: COLORS.muted }, r.role), /* @__PURE__ */ react_default.createElement("span", { style: { fontSize: 11.5, color: SURFACE.subtleText, ...S.num } }, "\u7B2C ", r.step || 0, " \u6B65", r.promptTokens ? ` \xB7 ${fmtTokens(r.promptTokens)}` : ""), /* @__PURE__ */ react_default.createElement("span", { style: { fontSize: 12, fontFamily: "monospace", color: running ? COLORS.ok : SURFACE.subtleText } }, "\u25B8 ", r.currentAction)), /* @__PURE__ */ react_default.createElement("div", { style: S.row }, /* @__PURE__ */ react_default.createElement(
+        "button",
+        {
+          type: "button",
+          onClick: () => setExpandedRun((prev) => ({ ...prev, [r.id]: !open })),
+          style: { ...S.btn, height: 24, fontSize: 11, padding: "0 8px" }
+        },
+        open ? "\u6536\u8D77\u8F68\u8FF9" : `\u8F68\u8FF9 (${(r.recentEvents || []).length})`
+      ), running && /* @__PURE__ */ react_default.createElement(
+        "button",
+        {
+          type: "button",
+          disabled: busyAction === `kill:${r.id}`,
+          onClick: () => void stopLiveRun(r.id),
+          style: { ...S.btn, ...S.btnDanger, height: 24, fontSize: 11, padding: "0 8px" }
+        },
+        "\u23F9 \u505C\u6B62"
+      ))), open && (r.recentEvents || []).length > 0 && /* @__PURE__ */ react_default.createElement("div", { style: {
+        marginTop: 8,
+        paddingTop: 8,
+        borderTop: `1px dashed ${SURFACE.border}`,
+        display: "flex",
+        flexDirection: "column",
+        gap: 3,
+        maxHeight: 160,
+        overflowY: "auto",
+        fontFamily: "monospace",
+        fontSize: 11.5
+      } }, [...r.recentEvents || []].reverse().map((ev, idx) => /* @__PURE__ */ react_default.createElement("div", { key: idx, style: { display: "flex", gap: 8, color: idx === 0 && running ? "inherit" : SURFACE.subtleText } }, /* @__PURE__ */ react_default.createElement("span", { style: { color: SURFACE.faintText, flexShrink: 0 } }, fmtShortTime(ev.at)), /* @__PURE__ */ react_default.createElement("span", { style: { color: COLORS.info, flexShrink: 0 } }, "#", ev.step || 0), /* @__PURE__ */ react_default.createElement("span", { style: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, ev.text)))));
+    }))), /* @__PURE__ */ react_default.createElement("div", { style: {
       ...S.card,
       borderColor: needsMe.length ? tint(COLORS.warn, 40) : tint(COLORS.ok, 30),
       background: needsMe.length ? tint(COLORS.warn, 4) : tint(COLORS.ok, 4)

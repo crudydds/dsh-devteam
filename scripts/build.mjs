@@ -76,6 +76,7 @@ const testLibOptions = {
     path.join(ROOT, 'src/host/runtime/router.ts'),
     path.join(ROOT, 'src/host/runtime/fence.ts'),
     path.join(ROOT, 'src/host/runtime/handoff.ts'),
+    path.join(ROOT, 'src/host/runtime/live-runs.ts'),
     path.join(ROOT, 'src/host/runtime/nightly.ts'),
     path.join(ROOT, 'src/host/analytics/scanner.ts'),
     path.join(ROOT, 'src/host/analytics/forecast.ts'),

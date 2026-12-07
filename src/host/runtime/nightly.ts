@@ -9,6 +9,7 @@ import { devteamDir, dshHome } from '../../shared/config';
 import { crossPlatformEnv, resolveDshSpawn } from '../../shared/platform';
 import { bindingWindow, fmtLocal } from '../../shared/state';
 import { buildCleanRelayPack } from './handoff';
+import { createNdjsonEventTracker } from './live-runs';
 import type { DevTeamConfig, NightlyJob, ProbeSnapshot } from '../../types/model';
 import type { QuotaPoller } from '../providers/registry';
 
@@ -138,10 +139,10 @@ export function createNightlyScheduler({
     const relay = buildCleanRelayPack({ workspacePath: next.workspacePath, taskId: next.taskId });
     const dsh = resolveDshSpawn();
 
-    // Spawn cross-platform (macOS/Linux/Windows) and pipe prompt via stdin to avoid Windows cmd escaping/length limits
+    // Spawn cross-platform (macOS/Linux/Windows) with --json live NDJSON streaming into live-runs.json
     const child = spawn(
       dsh.command,
-      ['--profile', 'headless', '--permission-mode', 'workspace-write', '--approval-policy', 'never', '-'],
+      ['--profile', 'headless', '--permission-mode', 'workspace-write', '--approval-policy', 'never', '--json', '-'],
       {
         cwd: relay.worktreePath,
         shell: dsh.shell,
@@ -151,12 +152,20 @@ export function createNightlyScheduler({
       },
     );
 
-    let outTail = '';
-    const appendTail = (chunk: Buffer | string) => {
-      outTail = (outTail + String(chunk)).slice(-1200);
-    };
-    child.stdout?.on('data', appendTail);
-    child.stderr?.on('data', appendTail);
+    const tracker = createNdjsonEventTracker({
+      id: `nightly-${next.id}`,
+      source: 'nightly',
+      pid: child.pid || 0,
+      workspacePath: next.workspacePath,
+      workspaceTitle: next.workspaceTitle,
+      taskId: next.taskId,
+      role: next.role,
+      home,
+    });
+
+    let errTail = '';
+    child.stdout?.on('data', (chunk: Buffer | string) => tracker.feed(chunk));
+    child.stderr?.on('data', (chunk: Buffer | string) => { errTail = (errTail + String(chunk)).slice(-800); });
 
     const timerHandle = setTimeout(() => {
       try { child.kill('SIGTERM'); } catch { /* ignore */ }
@@ -166,14 +175,14 @@ export function createNightlyScheduler({
       clearTimeout(timerHandle);
       if (!running) return;
       running = false;
+      const done = tracker.finish(code, errMsg || errTail);
       const latest = loadNightlyQueue(home);
       const target = latest.find((j) => j.id === next.id);
       if (target) {
         target.finishedAt = new Date().toISOString();
         target.exitCode = code;
         target.status = code === 0 ? 'done' : 'failed';
-        const tail = outTail.trim().slice(-400);
-        target.summary = tail || (code === 0 ? '执行完成' : (errMsg || '执行失败'));
+        target.summary = (done.finalText || errMsg || (code === 0 ? '执行完成' : '执行失败')).slice(0, 400);
         saveNightlyQueue(latest, home);
       }
       log?.('nightly-end', { id: next.id, taskId: next.taskId, exitCode: code });

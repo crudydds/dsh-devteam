@@ -48,8 +48,9 @@ export function BoardTab({ register }: { register?: (key: string, fn: () => Prom
     workflowMode: 'standard', allow: 'src/**, test/**', verify: 'npm test', goal: '', enqueueNightly: false,
   });
 
-  // Nightly Queue Drawer
+  // Nightly Queue Drawer & Live Subagents Timeline
   const [nightlyOpen, setNightlyOpen] = useState(false);
+  const [expandedRun, setExpandedRun] = useState<Record<string, boolean>>({});
 
   const scrollerRef = useRef<HTMLDivElement | null>(null);
 
@@ -71,15 +72,30 @@ export function BoardTab({ register }: { register?: (key: string, fn: () => Prom
   useEffect(() => { void load(false); }, [load]);
   useEffect(() => { register?.('board', () => load(true)); }, [register, load]);
 
-  // 5-second live polling while visible so commits / agent updates reflect immediately
+  // Dynamic live polling: 2.5s when any headless subagent is actively running, 5s otherwise
+  const hasRunningWorker = Boolean((data?.liveRuns || []).some((r: any) => r.status === 'running'));
   useEffect(() => {
     if (!autoLive) return;
+    const ms = hasRunningWorker ? 2500 : 5000;
     const id = setInterval(() => {
       if (typeof document !== 'undefined' && document.hidden) return;
-      void load(false);
-    }, 5000);
+      void load(hasRunningWorker);
+    }, ms);
     return () => clearInterval(id);
-  }, [autoLive, load]);
+  }, [autoLive, hasRunningWorker, load]);
+
+  const stopLiveRun = async (runId: string) => {
+    setBusyAction(`kill:${runId}`);
+    try {
+      const res = await apiPost('/runs/kill', { id: runId });
+      flash(res.message || '已停止子代理', COLORS.warn);
+      await load(true);
+    } catch (e: any) {
+      flash(`停止失败：${e.message}`, COLORS.danger);
+    } finally {
+      setBusyAction(null);
+    }
+  };
 
   const openTask = async (task: any) => {
     setSelectedTask(task);
@@ -217,6 +233,8 @@ export function BoardTab({ register }: { register?: (key: string, fn: () => Prom
 
   const pulses: any[] = data.projectPulses || [];
   const needsMe: any[] = (data.needsMe || []).filter((n: any) => workspace === 'all' || n.workspace === workspace);
+  const liveRuns: any[] = (data.liveRuns || []).filter((r: any) => workspace === 'all' || r.workspaceTitle === workspace);
+  const activeRunCount = liveRuns.filter((r: any) => r.status === 'running').length;
   const nightlyQueue: any[] = data.nightlyQueue || [];
   const queuedCount = nightlyQueue.filter((j) => j.status === 'queued' || j.status === 'running').length;
 
@@ -239,7 +257,7 @@ export function BoardTab({ register }: { register?: (key: string, fn: () => Prom
       <div style={S.between}>
         <div style={S.row}>
           <Pill color={autoLive ? COLORS.ok : COLORS.muted} dot>
-            {autoLive ? '实时同步中 (5s)' : '已暂停自动同步'}
+            {autoLive ? (hasRunningWorker ? '实时直播中 (2.5s)' : '实时同步中 (5s)') : '已暂停自动同步'}
           </Pill>
           <button type="button" onClick={() => setAutoLive((v) => !v)} style={{ ...S.btn, height: 26, fontSize: 11.5 }}>
             {autoLive ? '暂停' : '恢复'}
@@ -256,6 +274,90 @@ export function BoardTab({ register }: { register?: (key: string, fn: () => Prom
           </button>
         </div>
       </div>
+
+      {/* Section 0: Live Subagent Workers (Antigravity / Headless / Nightly) */}
+      {liveRuns.length > 0 && (
+        <div style={{
+          ...S.card,
+          borderColor: activeRunCount ? tint(COLORS.ok, 45) : SURFACE.border,
+          background: activeRunCount ? tint(COLORS.ok, 4) : SURFACE.card,
+        }}>
+          <div style={{ ...S.between, marginBottom: 10 }}>
+            <div style={S.row}>
+              <strong style={{ fontSize: 13.5 }}>🟢 Subagent 实时动态（Live Workers）</strong>
+              <Pill color={activeRunCount ? COLORS.ok : COLORS.muted} dot>
+                {activeRunCount ? `${activeRunCount} 个正在干活` : `近 2 小时 ${liveRuns.length} 条记录`}
+              </Pill>
+            </div>
+            <span style={{ fontSize: 11.5, color: SURFACE.subtleText }}>Antigravity 指挥与夜间队列任务实时流式直播</span>
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {liveRuns.slice(0, 6).map((r: any) => {
+              const running = r.status === 'running';
+              const stColor = running ? COLORS.ok : r.status === 'done' ? COLORS.info : r.status === 'stopped' ? COLORS.warn : COLORS.danger;
+              const stLabel = running ? '运行中' : r.status === 'done' ? '已完成' : r.status === 'stopped' ? '已停止' : '异常退出';
+              const open = expandedRun[r.id] ?? running;
+              return (
+                <div key={r.id} style={{
+                  padding: '9px 12px', borderRadius: 9,
+                  background: SURFACE.elevated,
+                  border: `1px solid ${running ? tint(COLORS.ok, 38) : SURFACE.border}`,
+                }}>
+                  <div style={S.between}>
+                    <div style={{ ...S.row, gap: 7, flexWrap: 'wrap' }}>
+                      <Pill color={stColor} dot>{stLabel}</Pill>
+                      <Pill color={COLORS.violet}>{r.source === 'nightly' ? '夜间队列' : 'Antigravity'}</Pill>
+                      <strong style={{ fontSize: 12.5 }}>{r.workspaceTitle}</strong>
+                      {r.taskId && <Pill color={COLORS.info}>{r.taskId}</Pill>}
+                      <Pill color={COLORS.muted}>{r.role}</Pill>
+                      <span style={{ fontSize: 11.5, color: SURFACE.subtleText, ...S.num }}>
+                        第 {r.step || 0} 步{r.promptTokens ? ` · ${fmtTokens(r.promptTokens)}` : ''}
+                      </span>
+                      <span style={{ fontSize: 12, fontFamily: 'monospace', color: running ? COLORS.ok : SURFACE.subtleText }}>
+                        ▸ {r.currentAction}
+                      </span>
+                    </div>
+                    <div style={S.row}>
+                      <button
+                        type="button"
+                        onClick={() => setExpandedRun((prev) => ({ ...prev, [r.id]: !open }))}
+                        style={{ ...S.btn, height: 24, fontSize: 11, padding: '0 8px' }}
+                      >
+                        {open ? '收起轨迹' : `轨迹 (${(r.recentEvents || []).length})`}
+                      </button>
+                      {running && (
+                        <button
+                          type="button"
+                          disabled={busyAction === `kill:${r.id}`}
+                          onClick={() => void stopLiveRun(r.id)}
+                          style={{ ...S.btn, ...S.btnDanger, height: 24, fontSize: 11, padding: '0 8px' }}
+                        >
+                          ⏹ 停止
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  {open && (r.recentEvents || []).length > 0 && (
+                    <div style={{
+                      marginTop: 8, paddingTop: 8, borderTop: `1px dashed ${SURFACE.border}`,
+                      display: 'flex', flexDirection: 'column', gap: 3, maxHeight: 160, overflowY: 'auto',
+                      fontFamily: 'monospace', fontSize: 11.5,
+                    }}>
+                      {[...(r.recentEvents || [])].reverse().map((ev: any, idx: number) => (
+                        <div key={idx} style={{ display: 'flex', gap: 8, color: idx === 0 && running ? 'inherit' : SURFACE.subtleText }}>
+                          <span style={{ color: SURFACE.faintText, flexShrink: 0 }}>{fmtShortTime(ev.at)}</span>
+                          <span style={{ color: COLORS.info, flexShrink: 0 }}>#{ev.step || 0}</span>
+                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{ev.text}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Section 1: Needs Me Action Inbox */}
       <div style={{

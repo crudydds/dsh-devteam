@@ -11,6 +11,7 @@ import { dshHome, expandHome, isObject } from '../../shared/config';
 import { crossPlatformEnv } from '../../shared/platform';
 import { loadProjectConfig, parseTaskText } from '../../shared/repo';
 import { loadNightlyQueue } from '../runtime/nightly';
+import { loadLiveRuns } from '../runtime/live-runs';
 import { scanSessions } from './scanner';
 import type { DevTeamConfig, NightlyJob, ScannedSession } from '../../types/model';
 
@@ -329,6 +330,7 @@ export function scanBoard(
     workspaces: projectPulses.map((p) => ({ title: p.title, path: p.path, taskCount: p.taskCounts.total })),
     projectPulses,
     needsMe,
+    liveRuns: loadLiveRuns(home),
     nightlyQueue: nightlyJobs,
     nightlyPolicy: cfg.policy.nightly,
     totalTasks: allTasks.length,

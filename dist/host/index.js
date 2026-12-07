@@ -1,7 +1,7 @@
 // src/host/index.ts
-import fs19 from "node:fs";
-import path19 from "node:path";
-import { randomUUID as randomUUID2 } from "node:crypto";
+import fs20 from "node:fs";
+import path20 from "node:path";
+import { randomUUID as randomUUID3 } from "node:crypto";
 
 // src/shared/config.ts
 import fs2 from "node:fs";
@@ -4993,16 +4993,256 @@ ${HELP}`;
 }
 
 // src/host/runtime/nightly.ts
+import fs17 from "node:fs";
+import path17 from "node:path";
+import { randomUUID as randomUUID2 } from "node:crypto";
+import { spawn } from "node:child_process";
+
+// src/host/runtime/live-runs.ts
 import fs16 from "node:fs";
 import path16 from "node:path";
 import { randomUUID } from "node:crypto";
-import { spawn } from "node:child_process";
+var MAX_EVENTS = 16;
+var RETAIN_FINISHED_MS = 2 * 36e5;
+function liveRunsPath(home) {
+  return path16.join(devteamDir(home), "live-runs.json");
+}
+function isPidAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return err?.code === "EPERM";
+  }
+}
+function loadLiveRuns(home, { checkPids = true, nowMs = Date.now() } = {}) {
+  let runs = [];
+  try {
+    const parsed = JSON.parse(fs16.readFileSync(liveRunsPath(home), "utf8"));
+    if (Array.isArray(parsed?.runs)) runs = parsed.runs;
+  } catch {
+    return [];
+  }
+  let dirty = false;
+  const kept = [];
+  for (const r of runs) {
+    if (r.status === "running" && checkPids && !isPidAlive(r.pid)) {
+      const age = nowMs - new Date(r.updatedAt || r.startedAt).getTime();
+      if (age > 15e3) {
+        r.status = "failed";
+        r.finishedAt = new Date(nowMs).toISOString();
+        r.currentAction = "\u8FDB\u7A0B\u5DF2\u7ED3\u675F";
+        dirty = true;
+      }
+    }
+    if (r.status !== "running") {
+      const finMs = new Date(r.finishedAt || r.updatedAt || r.startedAt).getTime();
+      if (Number.isFinite(finMs) && nowMs - finMs > RETAIN_FINISHED_MS) {
+        dirty = true;
+        continue;
+      }
+    }
+    kept.push(r);
+  }
+  kept.sort((a, b) => {
+    if (a.status === "running" && b.status !== "running") return -1;
+    if (b.status === "running" && a.status !== "running") return 1;
+    return String(b.updatedAt).localeCompare(String(a.updatedAt));
+  });
+  if (dirty) saveLiveRuns(kept, home);
+  return kept;
+}
+function saveLiveRuns(runs, home) {
+  const file = liveRunsPath(home);
+  try {
+    fs16.mkdirSync(path16.dirname(file), { recursive: true });
+    const tmp = `${file}.tmp-${process.pid}-${Date.now()}`;
+    fs16.writeFileSync(tmp, JSON.stringify({ updatedAt: (/* @__PURE__ */ new Date()).toISOString(), runs: runs.slice(0, 30) }, null, 2) + "\n", "utf8");
+    fs16.renameSync(tmp, file);
+  } catch {
+  }
+}
+function upsertLiveRun(run, home) {
+  const runs = loadLiveRuns(home, { checkPids: false });
+  const idx = runs.findIndex((r) => r.id === run.id);
+  if (idx >= 0) runs[idx] = run;
+  else runs.unshift(run);
+  saveLiveRuns(runs, home);
+}
+function killLiveRun(runId, home) {
+  const runs = loadLiveRuns(home, { checkPids: false });
+  const target = runs.find((r) => r.id === runId);
+  if (!target) return { ok: false, message: `\u627E\u4E0D\u5230\u8FD0\u884C\u8BB0\u5F55\uFF1A${runId}` };
+  if (target.status !== "running") return { ok: true, message: "\u8BE5\u4EFB\u52A1\u5DF2\u7ED3\u675F" };
+  try {
+    if (target.pid > 0 && isPidAlive(target.pid)) {
+      process.kill(target.pid, "SIGTERM");
+    }
+  } catch (e) {
+    return { ok: false, message: `\u7EC8\u6B62\u8FDB\u7A0B ${target.pid} \u5931\u8D25\uFF1A${e.message}` };
+  }
+  target.status = "stopped";
+  target.finishedAt = (/* @__PURE__ */ new Date()).toISOString();
+  target.updatedAt = target.finishedAt;
+  target.currentAction = "\u5DF2\u7531\u7528\u6237\u624B\u52A8\u505C\u6B62";
+  saveLiveRuns(runs, home);
+  return { ok: true, message: `\u5DF2\u505C\u6B62\u5B50\u4EE3\u7406 ${target.taskId || target.role} (PID ${target.pid})` };
+}
+function formatToolAction(tool, input) {
+  const t = String(tool || "tool");
+  const inp = input && typeof input === "object" ? input : {};
+  const target = inp.file_path || inp.path || inp.pattern || inp.query || inp.url || inp.directory;
+  if (typeof target === "string" && target.trim()) {
+    const short = target.trim().length > 68 ? "\u2026" + target.trim().slice(-65) : target.trim();
+    return `${t} ${short}`;
+  }
+  const cmd = inp.command || inp.cmd;
+  if (typeof cmd === "string" && cmd.trim()) {
+    const short = cmd.trim().replace(/\s+/g, " ");
+    return `${t}: ${short.length > 70 ? short.slice(0, 67) + "\u2026" : short}`;
+  }
+  if (typeof inp.prompt === "string" && inp.prompt.trim()) {
+    const short = inp.prompt.trim().replace(/\s+/g, " ");
+    return `\u59D4\u6D3E ${t}: ${short.length > 54 ? short.slice(0, 51) + "\u2026" : short}`;
+  }
+  return t;
+}
+var fmtClock = (d = /* @__PURE__ */ new Date()) => `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}:${String(d.getSeconds()).padStart(2, "0")}`;
+function createNdjsonEventTracker({
+  id = randomUUID().slice(0, 8),
+  source = "antigravity",
+  pid,
+  workspacePath,
+  workspaceTitle,
+  taskId = null,
+  role = "backend",
+  home,
+  onProgress
+}) {
+  const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+  const run = {
+    id,
+    source,
+    sessionId: null,
+    pid,
+    workspacePath,
+    workspaceTitle: workspaceTitle || path16.basename(workspacePath),
+    taskId,
+    role,
+    status: "running",
+    step: 0,
+    turn: 0,
+    promptTokens: 0,
+    totalTokens: 0,
+    currentAction: "\u542F\u52A8 DSH Subagent\u2026",
+    recentEvents: [{ at: nowIso, step: 0, kind: "step", text: "\u542F\u52A8 DSH Subagent\u2026" }],
+    startedAt: nowIso,
+    updatedAt: nowIso
+  };
+  upsertLiveRun(run, home);
+  let buf = "";
+  let finalText = "";
+  let lastWriteMs = 0;
+  const pushEvent = (kind, text, forcePersist = false) => {
+    const at = (/* @__PURE__ */ new Date()).toISOString();
+    run.updatedAt = at;
+    run.currentAction = text;
+    run.recentEvents = [...run.recentEvents.slice(-(MAX_EVENTS - 1)), { at, step: run.step, kind, text }];
+    const now = Date.now();
+    if (forcePersist || now - lastWriteMs >= 350) {
+      lastWriteMs = now;
+      upsertLiveRun(run, home);
+    }
+    const tag = `[${fmtClock()}] [${taskId || role}${run.step ? ` #${run.step}` : ""}]`;
+    onProgress?.(`${tag} ${text}`);
+  };
+  const handleLine = (line) => {
+    const trimmed = line.trim();
+    if (!trimmed) return;
+    if (!trimmed.startsWith("{")) return;
+    let ev;
+    try {
+      ev = JSON.parse(trimmed);
+    } catch {
+      return;
+    }
+    if (ev.type === "session") {
+      if (ev.sessionId) run.sessionId = String(ev.sessionId);
+      upsertLiveRun(run, home);
+    } else if (ev.type === "status") {
+      if (ev.phase === "turn_start") {
+        run.turn = Number(ev.turn) || run.turn + 1;
+      } else if (ev.phase === "step_start") {
+        run.step = Number(ev.step) || run.step + 1;
+        run.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+        run.currentAction = `\u7B2C ${run.step} \u6B65\u63A8\u7406\u4E2D\u2026`;
+        upsertLiveRun(run, home);
+      } else if (ev.phase === "step_end" && ev.usage) {
+        const u = ev.usage;
+        const prompt = (Number(u.inputTokens) || 0) + (Number(u.cacheReadTokens) || 0) + (Number(u.cacheWriteTokens) || 0);
+        const tot = Number(u.totalTokens) || prompt + (Number(u.outputTokens) || 0);
+        if (prompt > 0) run.promptTokens = prompt;
+        run.totalTokens += tot;
+        run.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+        upsertLiveRun(run, home);
+      }
+    } else if (ev.type === "tool_call") {
+      const desc = formatToolAction(ev.tool, ev.input);
+      pushEvent("tool", desc, true);
+    } else if (ev.type === "tool_result" && ev.status && ev.status !== "completed") {
+      pushEvent("result", `\u5DE5\u5177\u8FD4\u56DE\u5F02\u5E38\uFF1A${ev.status}`, true);
+    } else if (ev.type === "text" && typeof ev.text === "string" && ev.text.trim()) {
+      finalText = ev.text;
+    } else if (ev.type === "final") {
+      if (typeof ev.text === "string" && ev.text.trim()) finalText = ev.text;
+      if (ev.sessionId) run.sessionId = String(ev.sessionId);
+    }
+  };
+  return {
+    id,
+    getRun: () => run,
+    getFinalText: () => finalText,
+    feed(chunk) {
+      buf += String(chunk);
+      let idx;
+      while ((idx = buf.indexOf("\n")) !== -1) {
+        const line = buf.slice(0, idx);
+        buf = buf.slice(idx + 1);
+        handleLine(line);
+      }
+    },
+    finish(exitCode, fallbackSummary = "") {
+      if (buf.trim()) handleLine(buf);
+      buf = "";
+      const finishedAt = (/* @__PURE__ */ new Date()).toISOString();
+      run.exitCode = exitCode;
+      run.finishedAt = finishedAt;
+      run.updatedAt = finishedAt;
+      if (run.status === "running") {
+        run.status = exitCode === 0 ? "done" : "failed";
+      }
+      const summary = (finalText || fallbackSummary || (exitCode === 0 ? "\u6267\u884C\u5B8C\u6210" : `\u9000\u51FA\u7801 ${exitCode}`)).trim().slice(0, 500);
+      run.summary = summary;
+      run.currentAction = run.status === "done" ? `\u5DF2\u5B8C\u6210\uFF08${run.step} \u6B65 \xB7 ${Math.round(run.promptTokens / 1e3)}K\uFF09` : `\u7ED3\u675F\uFF08exit=${exitCode}\uFF09`;
+      run.recentEvents = [
+        ...run.recentEvents.slice(-(MAX_EVENTS - 1)),
+        { at: finishedAt, step: run.step, kind: exitCode === 0 ? "done" : "error", text: run.currentAction }
+      ];
+      upsertLiveRun(run, home);
+      onProgress?.(`[${fmtClock()}] [${taskId || role}] ${run.currentAction}`);
+      return { run, finalText: finalText || fallbackSummary };
+    }
+  };
+}
+
+// src/host/runtime/nightly.ts
 function nightlyQueuePath(home) {
-  return path16.join(devteamDir(home), "nightly-queue.json");
+  return path17.join(devteamDir(home), "nightly-queue.json");
 }
 function loadNightlyQueue(home) {
   try {
-    const data = JSON.parse(fs16.readFileSync(nightlyQueuePath(home), "utf8"));
+    const data = JSON.parse(fs17.readFileSync(nightlyQueuePath(home), "utf8"));
     return Array.isArray(data?.jobs) ? data.jobs : [];
   } catch {
     return [];
@@ -5010,17 +5250,17 @@ function loadNightlyQueue(home) {
 }
 function saveNightlyQueue(jobs, home) {
   const file = nightlyQueuePath(home);
-  fs16.mkdirSync(path16.dirname(file), { recursive: true });
+  fs17.mkdirSync(path17.dirname(file), { recursive: true });
   const tmp = `${file}.tmp-${process.pid}-${Date.now()}`;
-  fs16.writeFileSync(tmp, JSON.stringify({ updatedAt: fmtLocal(), jobs }, null, 2) + "\n", "utf8");
-  fs16.renameSync(tmp, file);
+  fs17.writeFileSync(tmp, JSON.stringify({ updatedAt: fmtLocal(), jobs }, null, 2) + "\n", "utf8");
+  fs17.renameSync(tmp, file);
 }
 function enqueueNightlyJob({ workspacePath, workspaceTitle, taskId, title, role = "backend", priority = 10, home }) {
   const jobs = loadNightlyQueue(home);
   const existing = jobs.find((j) => j.workspacePath === workspacePath && j.taskId === taskId && (j.status === "queued" || j.status === "running"));
   if (existing) return existing;
   const job = {
-    id: randomUUID().slice(0, 8),
+    id: randomUUID2().slice(0, 8),
     workspacePath,
     workspaceTitle,
     taskId,
@@ -5096,7 +5336,7 @@ function createNightlyScheduler({
     const dsh = resolveDshSpawn();
     const child = spawn(
       dsh.command,
-      ["--profile", "headless", "--permission-mode", "workspace-write", "--approval-policy", "never", "-"],
+      ["--profile", "headless", "--permission-mode", "workspace-write", "--approval-policy", "never", "--json", "-"],
       {
         cwd: relay.worktreePath,
         shell: dsh.shell,
@@ -5105,12 +5345,21 @@ function createNightlyScheduler({
         env: crossPlatformEnv({ DSH_HOME: dshHome(home), TEAM_MODE: "on", TEAM_ROLE: next.role })
       }
     );
-    let outTail = "";
-    const appendTail = (chunk) => {
-      outTail = (outTail + String(chunk)).slice(-1200);
-    };
-    child.stdout?.on("data", appendTail);
-    child.stderr?.on("data", appendTail);
+    const tracker = createNdjsonEventTracker({
+      id: `nightly-${next.id}`,
+      source: "nightly",
+      pid: child.pid || 0,
+      workspacePath: next.workspacePath,
+      workspaceTitle: next.workspaceTitle,
+      taskId: next.taskId,
+      role: next.role,
+      home
+    });
+    let errTail = "";
+    child.stdout?.on("data", (chunk) => tracker.feed(chunk));
+    child.stderr?.on("data", (chunk) => {
+      errTail = (errTail + String(chunk)).slice(-800);
+    });
     const timerHandle = setTimeout(() => {
       try {
         child.kill("SIGTERM");
@@ -5121,14 +5370,14 @@ function createNightlyScheduler({
       clearTimeout(timerHandle);
       if (!running) return;
       running = false;
+      const done = tracker.finish(code, errMsg || errTail);
       const latest = loadNightlyQueue(home);
       const target = latest.find((j) => j.id === next.id);
       if (target) {
         target.finishedAt = (/* @__PURE__ */ new Date()).toISOString();
         target.exitCode = code;
         target.status = code === 0 ? "done" : "failed";
-        const tail2 = outTail.trim().slice(-400);
-        target.summary = tail2 || (code === 0 ? "\u6267\u884C\u5B8C\u6210" : errMsg || "\u6267\u884C\u5931\u8D25");
+        target.summary = (done.finalText || errMsg || (code === 0 ? "\u6267\u884C\u5B8C\u6210" : "\u6267\u884C\u5931\u8D25")).slice(0, 400);
         saveNightlyQueue(latest, home);
       }
       log?.("nightly-end", { id: next.id, taskId: next.taskId, exitCode: code });
@@ -5160,8 +5409,8 @@ function createNightlyScheduler({
 }
 
 // src/host/analytics/board.ts
-import fs17 from "node:fs";
-import path17 from "node:path";
+import fs18 from "node:fs";
+import path18 from "node:path";
 import { execFileSync as execFileSync3 } from "node:child_process";
 var COLUMNS = [
   { key: "todo", label: "\u5F85\u529E" },
@@ -5175,9 +5424,9 @@ var COLUMNS = [
 var TASK_FILE = /^(T-[A-Za-z0-9_-]+)\.md$/i;
 function readSmall2(file, max = 256 * 1024) {
   try {
-    const st = fs17.statSync(file);
+    const st = fs18.statSync(file);
     if (!st.isFile() || st.size > max) return null;
-    return fs17.readFileSync(file, "utf8");
+    return fs18.readFileSync(file, "utf8");
   } catch {
     return null;
   }
@@ -5205,19 +5454,19 @@ function gitOk(cwd, args) {
   }
 }
 function isProjectDir(dir) {
-  return fs17.existsSync(path17.join(dir, ".git")) || fs17.existsSync(path17.join(dir, "tasks")) || fs17.existsSync(path17.join(dir, "docs", "STATUS.md"));
+  return fs18.existsSync(path18.join(dir, ".git")) || fs18.existsSync(path18.join(dir, "tasks")) || fs18.existsSync(path18.join(dir, "docs", "STATUS.md"));
 }
 function listWorkspaces(cfg, home) {
   const out = [];
   const seen = /* @__PURE__ */ new Set();
   const push = (ws) => {
-    const norm = path17.resolve(ws.path);
-    if (seen.has(norm) || !fs17.existsSync(norm) || !isProjectDir(norm)) return;
+    const norm = path18.resolve(ws.path);
+    if (seen.has(norm) || !fs18.existsSync(norm) || !isProjectDir(norm)) return;
     seen.add(norm);
-    out.push({ id: ws.id || norm, title: ws.title || path17.basename(norm), path: norm });
+    out.push({ id: ws.id || norm, title: ws.title || path18.basename(norm), path: norm });
   };
   try {
-    const parsed = JSON.parse(fs17.readFileSync(path17.join(dshHome(home), "storages", "workspace.json"), "utf8"));
+    const parsed = JSON.parse(fs18.readFileSync(path18.join(dshHome(home), "storages", "workspace.json"), "utf8"));
     const tables = parsed?.tables?.workspaces || {};
     for (const [id, ws] of Object.entries(tables)) {
       if (isObject(ws) && typeof ws.path === "string") push({ id, title: ws.title, path: ws.path });
@@ -5225,15 +5474,15 @@ function listWorkspaces(cfg, home) {
   } catch {
   }
   for (const rawRoot of cfg?.dsh?.workspaceRoots || ["~/Documents/Code"]) {
-    const root = path17.resolve(expandHome(rawRoot));
+    const root = path18.resolve(expandHome(rawRoot));
     let entries = [];
     try {
-      entries = fs17.readdirSync(root, { withFileTypes: true });
+      entries = fs18.readdirSync(root, { withFileTypes: true });
     } catch {
       continue;
     }
     for (const ent of entries) {
-      if (ent.isDirectory()) push({ title: ent.name, path: path17.join(root, ent.name) });
+      if (ent.isDirectory()) push({ title: ent.name, path: path18.join(root, ent.name) });
     }
   }
   return out;
@@ -5268,12 +5517,12 @@ function acceptanceProgress(text) {
   return { done: checked, total: checked + unchecked };
 }
 function parseStatusDoc(wsPath) {
-  const file = path17.join(wsPath, "docs", "STATUS.md");
+  const file = path18.join(wsPath, "docs", "STATUS.md");
   const text = readSmall2(file, 32 * 1024);
   if (!text) return { updatedAt: null, nextActions: [], hasStatusDoc: false };
   let updatedAt = null;
   try {
-    updatedAt = fs17.statSync(file).mtime.toISOString();
+    updatedAt = fs18.statSync(file).mtime.toISOString();
   } catch {
   }
   const nextActions = [];
@@ -5306,7 +5555,7 @@ function scanBoard(cfg, { home, sessions: injectedSessions, now = /* @__PURE__ *
   const nightlyJobs = loadNightlyQueue(home);
   const nightlyByTask = /* @__PURE__ */ new Map();
   for (const j of nightlyJobs) {
-    nightlyByTask.set(`${path17.resolve(j.workspacePath)}|${j.taskId.toUpperCase()}`, j);
+    nightlyByTask.set(`${path18.resolve(j.workspacePath)}|${j.taskId.toUpperCase()}`, j);
   }
   const tokenByTask = /* @__PURE__ */ new Map();
   const sevenDaysAgo = now.getTime() - 7 * 864e5;
@@ -5326,7 +5575,7 @@ function scanBoard(cfg, { home, sessions: injectedSessions, now = /* @__PURE__ *
   const projectPulses = [];
   const needsMe = [];
   for (const ws of workspaces) {
-    const isGit = fs17.existsSync(path17.join(ws.path, ".git"));
+    const isGit = fs18.existsSync(path18.join(ws.path, ".git"));
     const branch = isGit ? gitOut2(ws.path, ["rev-parse", "--abbrev-ref", "HEAD"]) || "main" : null;
     const dirtyRaw = isGit ? gitOut2(ws.path, ["status", "--porcelain"]) : "";
     const dirtyFiles = dirtyRaw ? dirtyRaw.split(/\r?\n/).filter(Boolean) : [];
@@ -5349,29 +5598,29 @@ function scanBoard(cfg, { home, sessions: injectedSessions, now = /* @__PURE__ *
       updatedAt: s.updatedAt
     }));
     const wsTasks = [];
-    const dir = path17.join(ws.path, "tasks");
+    const dir = path18.join(ws.path, "tasks");
     let files = [];
     try {
-      files = fs17.readdirSync(dir);
+      files = fs18.readdirSync(dir);
     } catch {
       files = [];
     }
     const ids = [...new Set(files.map((f) => TASK_FILE.exec(f)?.[1]).filter((id) => Boolean(id) && !id.toUpperCase().includes("TEMPLATE")))];
     for (const id of ids) {
-      const taskPath = path17.join(dir, `${id}.md`);
+      const taskPath = path18.join(dir, `${id}.md`);
       const text = readSmall2(taskPath);
       if (!text) continue;
       const meta = parseTaskText(text);
-      const receipt = parseReceiptStatus(readSmall2(path17.join(dir, `${id}.receipt.md`)));
-      const review = parseReviewVerdict(readSmall2(path17.join(dir, `${id}.review.md`)));
+      const receipt = parseReceiptStatus(readSmall2(path18.join(dir, `${id}.receipt.md`)));
+      const review = parseReviewVerdict(readSmall2(path18.join(dir, `${id}.review.md`)));
       const tBranch = `task/${id}`;
       const branchExists = isGit && gitOk(ws.path, ["rev-parse", "--verify", "-q", `refs/heads/${tBranch}`]);
       const merged = branchExists && gitOk(ws.path, ["merge-base", "--is-ancestor", tBranch, "main"]);
-      const worktree = fs17.existsSync(path17.join(ws.path, ".agents", "worktrees", id));
+      const worktree = fs18.existsSync(path18.join(ws.path, ".agents", "worktrees", id));
       const shortStat = branchExists && !merged ? gitOut2(ws.path, ["diff", "--shortstat", `main...${tBranch}`]) : "";
       let mtime = null;
       try {
-        mtime = fs17.statSync(taskPath).mtime.toISOString();
+        mtime = fs18.statSync(taskPath).mtime.toISOString();
       } catch {
       }
       const status = classifyStatus({ merged, review, receipt, branch: branchExists, worktree });
@@ -5463,6 +5712,7 @@ function scanBoard(cfg, { home, sessions: injectedSessions, now = /* @__PURE__ *
     workspaces: projectPulses.map((p) => ({ title: p.title, path: p.path, taskCount: p.taskCounts.total })),
     projectPulses,
     needsMe,
+    liveRuns: loadLiveRuns(home),
     nightlyQueue: nightlyJobs,
     nightlyPolicy: cfg.policy.nightly,
     totalTasks: allTasks.length,
@@ -5471,8 +5721,8 @@ function scanBoard(cfg, { home, sessions: injectedSessions, now = /* @__PURE__ *
 }
 
 // src/cli/setup.ts
-import fs18 from "node:fs";
-import path18 from "node:path";
+import fs19 from "node:fs";
+import path19 from "node:path";
 var BLOCK_START = "# >>> DEVTEAM-V2-MANAGED-START >>>";
 var BLOCK_END = "# <<< DEVTEAM-V2-MANAGED-END <<<";
 async function planProfilePatch(cfg, { profile = "desktop", home, probe = true, fetchImpl } = {}) {
@@ -5547,12 +5797,12 @@ async function runSetup({
 } = {}) {
   const cfg = loadConfig({ file: configFile, home });
   const plan = await planProfilePatch(cfg, { profile, home, probe });
-  const patchFile = path18.join(dshHome(home), "profiles", profile, "cordis.patch.yml");
+  const patchFile = path19.join(dshHome(home), "profiles", profile, "cordis.patch.yml");
   if (!dryRun) {
-    fs18.mkdirSync(path18.dirname(patchFile), { recursive: true });
-    const prev = fs18.existsSync(patchFile) ? fs18.readFileSync(patchFile, "utf8") : "";
-    if (prev) fs18.writeFileSync(`${patchFile}.bak-${Date.now()}`, prev, "utf8");
-    fs18.writeFileSync(patchFile, applyManagedBlock(prev, plan.yamlBlock), "utf8");
+    fs19.mkdirSync(path19.dirname(patchFile), { recursive: true });
+    const prev = fs19.existsSync(patchFile) ? fs19.readFileSync(patchFile, "utf8") : "";
+    if (prev) fs19.writeFileSync(`${patchFile}.bak-${Date.now()}`, prev, "utf8");
+    fs19.writeFileSync(patchFile, applyManagedBlock(prev, plan.yamlBlock), "utf8");
   }
   return { patchFile, kitRoot: KIT_ROOT, dryRun, ...plan };
 }
@@ -6041,6 +6291,17 @@ function createApiHandler({
         invalidateBoard();
         return sendJson(res, 200, { ok: resRun.started, ...resRun });
       }
+      if (rest === "/runs" && req.method === "GET") {
+        return sendJson(res, 200, { ok: true, runs: loadLiveRuns(home) });
+      }
+      if (rest === "/runs/kill" && req.method === "POST") {
+        const body = await readJsonBody(req);
+        const id = String(body.id || "").trim();
+        if (!id) return sendJson(res, 400, { ok: false, error: "\u9700\u8981 id" });
+        const result = killLiveRun(id, home);
+        invalidateBoard();
+        return sendJson(res, result.ok ? 200 : 400, result);
+      }
       if (rest === "/setup/sync" && req.method === "POST") {
         const body = await readJsonBody(req);
         const profile = String(body.profile || cfg.dsh?.providersFromProfile || "desktop").trim();
@@ -6076,17 +6337,17 @@ var inject = {
 };
 var isOff = (feature, config) => config?.[feature] === false || String(process.env[`TEAM_${feature.toUpperCase()}`] || "").toLowerCase() === "off";
 var userMessage = (text) => Object.freeze({
-  id: randomUUID2(),
+  id: randomUUID3(),
   role: "user",
   content: Object.freeze([Object.freeze({ type: "text", text })]),
   source: Object.freeze({ kind: "user" })
 });
 function createLogger(home, customFile) {
-  const file = customFile || path19.join(dshHome(home), "devteam", "runtime.log");
+  const file = customFile || path20.join(dshHome(home), "devteam", "runtime.log");
   return (event, data = {}) => {
     try {
-      fs19.mkdirSync(path19.dirname(file), { recursive: true });
-      fs19.appendFileSync(file, JSON.stringify({ t: (/* @__PURE__ */ new Date()).toISOString(), event, ...data }) + "\n", "utf8");
+      fs20.mkdirSync(path20.dirname(file), { recursive: true });
+      fs20.appendFileSync(file, JSON.stringify({ t: (/* @__PURE__ */ new Date()).toISOString(), event, ...data }) + "\n", "utf8");
     } catch {
     }
   };
