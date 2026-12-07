@@ -1,0 +1,8 @@
+# Optional project-local DevTeam overrides (never pollutes other repos)
+leadWritable:
+  - "docs/**"
+  - "tasks/**"
+  - "AGENTS.md"
+  - "HANDOFF.md"
+verify:
+  - "make verify-fast"

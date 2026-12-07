@@ -1,0 +1,10 @@
+node_modules/
+.agents/
+.agents-scratch/
+.claude/
+.DS_Store
+*.log
+*.tmp
+dist/lib/
+dist/client.js.map
+devteam.json

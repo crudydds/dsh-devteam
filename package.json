@@ -1,0 +1,79 @@
+{
+  "name": "dsh-devteam",
+  "version": "2.5.0",
+  "description": "DevTeam for DeepSeek Harness (macOS & Windows): Solo-dev Project Cockpit, Token budget circuit breaker, pluggable subscription quota routing, ROI audit, and role-normalized model fitness.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/crudydds/dsh-devteam.git"
+  },
+  "homepage": "https://github.com/crudydds/dsh-devteam#readme",
+  "bugs": {
+    "url": "https://github.com/crudydds/dsh-devteam/issues"
+  },
+  "type": "module",
+  "os": [
+    "darwin",
+    "win32",
+    "linux"
+  ],
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "keywords": [
+    "dsh",
+    "deepseek-harness",
+    "dsh-plugin",
+    "devteam",
+    "multi-agent",
+    "token-budget",
+    "quota-router"
+  ],
+  "bin": {
+    "dsh-devteam": "./dist/bin/devteam.mjs",
+    "devteam": "./dist/bin/devteam.mjs"
+  },
+  "exports": {
+    ".": "./dist/host/index.js",
+    "./client": "./dist/client.js",
+    "./types": "./src/types/model.ts"
+  },
+  "files": [
+    "dist/host/index.js",
+    "dist/client.js",
+    "dist/bin/devteam.mjs",
+    "cordis.patch.yml",
+    "devteam.example.json",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "node scripts/build.mjs",
+    "dev": "node scripts/build.mjs --watch",
+    "test": "npm run build && node --test test/*.test.mjs",
+    "prepublishOnly": "npm run typecheck && npm test",
+    "check": "node dist/bin/devteam.mjs check",
+    "doctor": "node dist/bin/devteam.mjs doctor"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-sidebar",
+        "@deepseek-ai/dsh-client-ui-conversation"
+      ]
+    }
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.0.0",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.8.0"
+  }
+}

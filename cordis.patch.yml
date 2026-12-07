@@ -1,0 +1,6 @@
+- insert:
+    - id: devteam
+      name: 'dsh-devteam'
+      config:
+        rootRole: desktop
+        teamMode: false

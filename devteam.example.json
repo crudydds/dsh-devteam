@@ -1,0 +1,303 @@
+{
+  "version": 2,
+  "dsh": {
+    "providersFromProfile": "desktop",
+    "leadProfile": "lead",
+    "subagentBackend": "spawn",
+    "workspaceRoots": [
+      "~/Projects",
+      "~/Code",
+      "~/Documents/Code"
+    ]
+  },
+  "pools": {
+    "opencode-go": {
+      "label": "OpenCode Go",
+      "adapter": "opencode-go",
+      "authEnv": "OPENCODE_CONSOLE_TOKEN",
+      "brandColor": "#10b981",
+      "note": "账号级共享：5 小时 / 每周 / 每月限额共用，支持动态发现模型",
+      "monthlyFee": 140,
+      "monthlyTokens": 80000000,
+      "budget": {
+        "tierMin": 0.0,
+        "aTierChannel": "oc-go-deepseek"
+      }
+    },
+    "glm-plan": {
+      "label": "智谱 GLM 套餐",
+      "adapter": "zhipu-glm",
+      "authEnv": "ZAI_CODING_CN_API_KEY",
+      "brandColor": "#3b82f6",
+      "note": "GLM-5.4 / 5.3 / 5.3-Flash 共用 5 小时与每周积分池",
+      "monthlyFee": 100,
+      "monthlyTokens": 50000000,
+      "budget": {
+        "tierMin": 0.35,
+        "reservedRoles": ["lead", "architect", "review", "backend_senior"],
+        "aTierChannel": "glm-5-3-flash"
+      }
+    },
+    "minimax-plan": {
+      "label": "MiniMax 套餐",
+      "adapter": "minimax",
+      "authEnv": "MINIMAX_CN_API_KEY",
+      "brandColor": "#8b5cf6",
+      "note": "MiniMax M3 订阅（偏前端；5 小时与每周窗口）",
+      "monthlyFee": 80,
+      "monthlyTokens": 50000000,
+      "budget": {
+        "tierMin": 0.0,
+        "aTierChannel": "mm-plan-m3"
+      }
+    },
+    "deepseek-api": {
+      "label": "DeepSeek 按量",
+      "adapter": "deepseek",
+      "authEnv": "DEEPSEEK_API_KEY",
+      "brandColor": "#0ea5e9",
+      "metered": true,
+      "note": "按量计费兜底，查询官方账户余额",
+      "pricePer1M": {
+        "input": 2.0,
+        "cacheRead": 0.2,
+        "output": 3.0
+      }
+    }
+  },
+  "channels": {
+    "oc-go-deepseek": {
+      "provider": "opencode-go",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "vendor": "deepseek",
+      "pool": "opencode-go",
+      "weight": 1.0
+    },
+    "glm-5-3-flash": {
+      "provider": "zai-coding-cn",
+      "model": "glm-5.3-flash",
+      "vendor": "zhipu",
+      "pool": "glm-plan",
+      "weight": 1.0
+    },
+    "mm-plan-m3": {
+      "provider": "minimax-cn",
+      "model": "MiniMax-M3",
+      "vendor": "minimax",
+      "pool": "minimax-plan",
+      "weight": 1.0
+    },
+    "glm-5-3": {
+      "provider": "zai-coding-cn",
+      "model": "glm-5.3",
+      "vendor": "zhipu",
+      "pool": "glm-plan",
+      "weight": 2.0
+    },
+    "glm-plan-54": {
+      "provider": "zai-coding-cn",
+      "model": "glm-5.4",
+      "vendor": "zhipu",
+      "pool": "glm-plan",
+      "weight": 4.0
+    },
+    "ds-api": {
+      "provider": "deepseek-official",
+      "model": "deepseek-flash",
+      "vendor": "deepseek",
+      "pool": "deepseek-api",
+      "weight": 1.2
+    }
+  },
+  "roles": {
+    "lead": {
+      "label": "总管",
+      "persona": "lead",
+      "chain": ["glm-5-3", "oc-go-deepseek", "glm-5-3-flash", "ds-api"],
+      "guardrails": {
+        "softContextTokens": 120000,
+        "hardContextTokens": 180000
+      }
+    },
+    "architect": {
+      "label": "架构顾问",
+      "tool": "consult_architect",
+      "persona": "architect",
+      "readonly": true,
+      "chain": ["glm-plan-54", "glm-5-3", "oc-go-deepseek", "ds-api"],
+      "guardrails": {
+        "softSteps": 25,
+        "hardSteps": 50,
+        "softContextTokens": 120000,
+        "hardContextTokens": 200000
+      }
+    },
+    "backend": {
+      "label": "后端工程师",
+      "tool": "backend_engineer",
+      "persona": "backend",
+      "escalate": "backend_senior",
+      "chain": ["oc-go-deepseek", "glm-5-3-flash", "ds-api"],
+      "guardrails": {
+        "softSteps": 40,
+        "hardSteps": 80,
+        "softContextTokens": 140000,
+        "hardContextTokens": 220000,
+        "serialNudgeStreak": 8
+      }
+    },
+    "backend_senior": {
+      "label": "资深后端",
+      "tool": "backend_senior",
+      "persona": "backend",
+      "effort": "high",
+      "chain": ["glm-5-3", "oc-go-deepseek", "glm-5-3-flash", "ds-api"],
+      "guardrails": {
+        "softSteps": 50,
+        "hardSteps": 100,
+        "softContextTokens": 150000,
+        "hardContextTokens": 240000,
+        "serialNudgeStreak": 8
+      }
+    },
+    "frontend": {
+      "label": "前端工程师",
+      "tool": "frontend_engineer",
+      "persona": "frontend",
+      "chain": ["mm-plan-m3", "oc-go-deepseek", "glm-5-3-flash", "ds-api"],
+      "guardrails": {
+        "softSteps": 40,
+        "hardSteps": 80,
+        "softContextTokens": 140000,
+        "hardContextTokens": 220000,
+        "serialNudgeStreak": 8
+      }
+    },
+    "frontend_quick": {
+      "label": "前端快修",
+      "tool": "frontend_quick",
+      "persona": "frontend",
+      "escalate": "frontend",
+      "chain": ["mm-plan-m3", "glm-5-3-flash", "oc-go-deepseek", "ds-api"],
+      "guardrails": {
+        "softSteps": 25,
+        "hardSteps": 50,
+        "softContextTokens": 110000,
+        "hardContextTokens": 180000,
+        "serialNudgeStreak": 6
+      }
+    },
+    "review": {
+      "label": "异厂评审",
+      "tool": "reviewer",
+      "persona": "reviewer",
+      "readonly": true,
+      "chain": ["glm-5-3", "oc-go-deepseek", "glm-5-3-flash", "ds-api"],
+      "guardrails": {
+        "softSteps": 25,
+        "hardSteps": 50,
+        "softContextTokens": 120000,
+        "hardContextTokens": 180000,
+        "serialNudgeStreak": 8
+      }
+    },
+    "verifier": {
+      "label": "验收员",
+      "tool": "verifier",
+      "persona": "verifier",
+      "readonly": true,
+      "chain": ["oc-go-deepseek", "glm-5-3-flash", "ds-api"],
+      "guardrails": {
+        "softSteps": 20,
+        "hardSteps": 40,
+        "softContextTokens": 100000,
+        "hardContextTokens": 160000
+      }
+    },
+    "scout": {
+      "label": "侦察员",
+      "tool": "scout",
+      "persona": "scout",
+      "readonly": true,
+      "chain": ["oc-go-deepseek", "glm-5-3-flash", "mm-plan-m3", "ds-api"],
+      "guardrails": {
+        "softSteps": 25,
+        "hardSteps": 50,
+        "softContextTokens": 120000,
+        "hardContextTokens": 180000,
+        "serialNudgeStreak": 6
+      }
+    }
+  },
+  "policy": {
+    "probeIntervalSeconds": 60,
+    "wallDefaultCooldownHours": 5,
+    "preflightMinRemaining": 0.1,
+    "stickinessMinutes": 15,
+    "reworkFreshContextThreshold": 120000,
+    "spendMode": "balanced",
+    "workflowMode": "standard",
+    "cashBudget": {
+      "dailyLimit": 15,
+      "monthlyLimit": 150
+    },
+    "nightly": {
+      "enabled": false,
+      "startHour": 0,
+      "endHour": 8,
+      "minPoolRemaining": 0.35,
+      "maxConcurrent": 1
+    },
+    "aTierRoles": ["backend", "frontend", "frontend_quick", "verifier", "scout"],
+    "defaultGuardrails": {
+      "enabled": true,
+      "softSteps": 40,
+      "hardSteps": 80,
+      "softContextTokens": 140000,
+      "hardContextTokens": 220000,
+      "serialNudgeStreak": 8
+    }
+  },
+  "fence": {
+    "enabled": true,
+    "leadWritable": ["docs/**", "tasks/**", "AGENTS.md", "HANDOFF.md", ".devteam.yml"],
+    "requireTaskWorktree": false
+  },
+  "gate": {
+    "enabled": true,
+    "maxRounds": 2,
+    "baseBranch": "main",
+    "timeoutSeconds": 900,
+    "defaultVerify": ["make verify-fast"]
+  },
+  "prompt": {
+    "enabled": true,
+    "tieredPersona": true
+  },
+  "errors": {
+    "config": [
+      "dsh: (AUTH|INVALID_CREDENTIAL|MISSING_CREDENTIAL|UNKNOWN_MODEL|MODEL_UNSUPPORTED|NO_ADAPTER|INVALID_CONFIG|ACCOUNT_TOKEN_INVALID|ACCOUNT_SIGN_IN_REQUIRED):",
+      "(?i)(status|http|code|error)\\D{0,12}\\b401\\b",
+      "(?i)invalid.{0,10}api.?key",
+      "(?i)(code|error)\\D{0,12}\\b(1113|1311|1309)\\b",
+      "(?i)(unknown|unsupported) model|model.{0,20}not found"
+    ],
+    "wall": [
+      "dsh: (QUOTA|ACCOUNT_QUOTA|HTTP_402):",
+      "(?i)(code|error)\\D{0,12}\\b(1308|1310)\\b",
+      "(?i)(status|http|code|error)\\D{0,12}\\b402\\b",
+      "(?i)insufficient.{0,12}(credit|balance|quota)",
+      "(?i)usage limit|quota.{0,12}(exceeded|exhausted|reached)",
+      "额度.{0,6}(用尽|用完|不足|耗尽)|余额不足",
+      "用量上限",
+      "(?i)token\\s?plan.{0,30}(上限|limit|exceeded|用尽)",
+      "(?i)购买积分|升级.{0,8}套餐"
+    ],
+    "blip": [
+      "dsh: (RATE_LIMIT|SERVER|TIMEOUT|TRANSPORT|EMPTY_RESPONSE|STREAM_CLOSED):",
+      "(?i)(code|error)\\D{0,12}\\b(1302|1305)\\b",
+      "(?i)(status|http|code|error)\\D{0,12}\\b(429|5\\d\\d)\\b",
+      "(?i)rate.?limit|overloaded|timed? ?out|ECONNRESET|ETIMEDOUT|socket hang up"
+    ]
+  }
+}

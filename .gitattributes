@@ -1,0 +1,2 @@
+# Shell scripts must keep LF: Git Bash and macOS stop at CR characters.
+*.sh text eol=lf
