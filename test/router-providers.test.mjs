@@ -212,6 +212,10 @@ test('resolveSecret reads DSH native .credentials.yaml refs (plain, quoted, nest
     'records:',
     '  client-connection/browser-session:',
     '    kind: token',
+    '  llm-deepseek-api-key/default:',
+    '    kind: api-key',
+    '    payload:',
+    '      apiKey: sk-deepseek-record-7777',
     'refs:',
     '  ZAI_CODING_CN_API_KEY: zai-plain-secret-1234',
     '  MINIMAX_CN_API_KEY: "mm-quoted-secret-5678"',
@@ -237,6 +241,7 @@ test('resolveSecret reads DSH native .credentials.yaml refs (plain, quoted, nest
   assert.equal(resolveSecret('ZAI_CODING_CN_API_KEY', { home, env: {} }), 'zai-plain-secret-1234');
   assert.equal(resolveSecret('MINIMAX_CN_API_KEY', { home, env: {} }), 'mm-quoted-secret-5678');
   assert.equal(resolveSecret('OPENCODE_CONSOLE_TOKEN', { home, env: {} }), 'oc-nested-secret-9012');
+  assert.equal(resolveSecret('DEEPSEEK_API_KEY', { home, env: {} }), 'sk-deepseek-record-7777');
   assert.equal(resolveSecret('CUSTOM_RELAY_KEY', { home, env: {} }), 'lit-inline-key-99');
 
   fs.rmSync(home, { recursive: true, force: true });

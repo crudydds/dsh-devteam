@@ -2187,58 +2187,84 @@ function readDshCredentialsYaml(home) {
     return map;
   }
   const lines = text.split(/\r?\n/);
-  let inRefs = false;
+  let section = "none";
   let refsIndent = -1;
   let pendingKey = null;
+  let recIndent = -1;
+  let curRecordName = "";
   for (const raw of lines) {
     const trimmed = raw.trim();
     if (!trimmed || trimmed.startsWith("#")) continue;
     const indent = raw.search(/\S/);
-    if (indent === 0 && /^refs:\s*(\{.*\})?$/.test(trimmed)) {
-      inRefs = true;
-      refsIndent = -1;
+    if (indent === 0) {
       pendingKey = null;
-      const inline = trimmed.slice(5).trim();
-      if (inline.startsWith("{") && inline.endsWith("}")) {
-        try {
-          const obj = JSON.parse(inline);
-          for (const [k, v] of Object.entries(obj)) {
-            if (typeof v === "string" && v.trim()) map[k] = v.trim();
+      curRecordName = "";
+      if (/^refs:\s*(\{.*\})?$/.test(trimmed)) {
+        section = "refs";
+        refsIndent = -1;
+        const inline = trimmed.slice(5).trim();
+        if (inline.startsWith("{") && inline.endsWith("}")) {
+          try {
+            const obj = JSON.parse(inline);
+            for (const [k, v] of Object.entries(obj)) {
+              if (typeof v === "string" && v.trim()) map[k] = v.trim();
+            }
+          } catch {
           }
-        } catch {
+          section = "none";
         }
-        inRefs = false;
+        continue;
+      }
+      if (/^records:\s*$/.test(trimmed)) {
+        section = "records";
+        recIndent = -1;
+        continue;
+      }
+      section = "none";
+      continue;
+    }
+    if (section === "refs") {
+      if (refsIndent === -1) refsIndent = indent;
+      if (indent === refsIndent) {
+        pendingKey = null;
+        const idx = trimmed.indexOf(":");
+        if (idx <= 0) continue;
+        const k = stripQuotes(trimmed.slice(0, idx));
+        const rest = trimmed.slice(idx + 1).trim();
+        if (!rest) {
+          pendingKey = k;
+        } else if (rest.startsWith("{") && rest.endsWith("}")) {
+          try {
+            const obj = JSON.parse(rest);
+            const v = obj?.value ?? obj?.secret ?? obj?.apiKey;
+            if (typeof v === "string" && v.trim()) map[k] = v.trim();
+          } catch {
+          }
+        } else {
+          const val = stripQuotes(rest);
+          if (k && val) map[k] = val;
+        }
+      } else if (pendingKey && indent > refsIndent) {
+        const m = /^(?:value|secret|apiKey|token):\s*(.+)$/.exec(trimmed);
+        if (m) {
+          const val = stripQuotes(m[1]);
+          if (val) map[pendingKey] = val;
+          pendingKey = null;
+        }
       }
       continue;
     }
-    if (!inRefs) continue;
-    if (indent === 0) break;
-    if (refsIndent === -1) refsIndent = indent;
-    if (indent === refsIndent) {
-      pendingKey = null;
-      const idx = trimmed.indexOf(":");
-      if (idx <= 0) continue;
-      const k = stripQuotes(trimmed.slice(0, idx));
-      const rest = trimmed.slice(idx + 1).trim();
-      if (!rest) {
-        pendingKey = k;
-      } else if (rest.startsWith("{") && rest.endsWith("}")) {
-        try {
-          const obj = JSON.parse(rest);
-          const v = obj?.value ?? obj?.secret ?? obj?.apiKey;
-          if (typeof v === "string" && v.trim()) map[k] = v.trim();
-        } catch {
+    if (section === "records") {
+      if (recIndent === -1) recIndent = indent;
+      if (indent === recIndent) {
+        const idx = trimmed.indexOf(":");
+        curRecordName = idx > 0 ? stripQuotes(trimmed.slice(0, idx)) : "";
+      } else if (curRecordName && /deepseek/i.test(curRecordName) && !/account|session|oauth/i.test(curRecordName)) {
+        const m = /^(?:apiKey|api_key|key|secret|token):\s*(.+)$/.exec(trimmed);
+        if (m && !map.DEEPSEEK_API_KEY) {
+          const val = stripQuotes(m[1]);
+          if (val && val.length >= 8) map.DEEPSEEK_API_KEY = val;
         }
-      } else {
-        const val = stripQuotes(rest);
-        if (k && val) map[k] = val;
-      }
-    } else if (pendingKey && indent > refsIndent) {
-      const m = /^(?:value|secret|apiKey|token):\s*(.+)$/.exec(trimmed);
-      if (m) {
-        const val = stripQuotes(m[1]);
-        if (val) map[pendingKey] = val;
-        pendingKey = null;
       }
     }
   }
