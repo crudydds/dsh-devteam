@@ -48,10 +48,17 @@ function readJsonBody(req: IncomingMessage): Promise<Record<string, any>> {
 }
 
 export function checkRequestSecurity(req: IncomingMessage, ctx?: Partial<DshHostContext>): string | null {
-  const rejection = ctx?.connection?.requestRejection?.(req);
+  // Use Cordis `ctx.get('connection')` safely so we never throw "cannot get property 'connection' without inject"
+  let conn: DshHostContext['connection'] | undefined;
+  try {
+    conn = (typeof ctx?.get === 'function' ? ctx.get('connection') : ctx?.connection) as DshHostContext['connection'] | undefined;
+  } catch {
+    conn = undefined;
+  }
+  const rejection = conn?.requestRejection?.(req);
   if (rejection) return String(rejection.message || rejection.code || 'Unauthorized');
   const origin = req.headers?.origin;
-  if (origin && !ALLOWED_ORIGINS.test(origin)) return `Forbidden origin: ${origin}`;
+  if (origin && origin !== 'null' && !ALLOWED_ORIGINS.test(origin)) return `Forbidden origin: ${origin}`;
   const host = String(req.headers?.host || '');
   if (host && !/^(?:localhost|127\.0\.0\.1|\[::1\]|dsh\.local)(?::\d+)?$/i.test(host)) {
     return `Forbidden host: ${host}`;
@@ -176,10 +183,9 @@ export function createApiHandler({
   const invalidateBoard = () => { boardCache = { at: 0, data: null }; };
 
   return async function handleApi(req: IncomingMessage, res: ServerResponse) {
-    const denied = checkRequestSecurity(req, ctx);
-    if (denied) return sendJson(res, 403, { ok: false, error: denied });
-
     try {
+      const denied = checkRequestSecurity(req, ctx);
+      if (denied) return sendJson(res, 403, { ok: false, error: denied });
       const url = new URL(req.url || '/', 'http://localhost');
       const rest = url.pathname.startsWith(PREFIX)
         ? (url.pathname.slice(PREFIX.length).replace(/\/+$/, '') || '/')

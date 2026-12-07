@@ -85,6 +85,13 @@ test('HTTP API security guard blocks evil origins/hosts and serves pools/roles C
   assert.equal(checkRequestSecurity({ headers: { origin: 'dsh-app://app', host: 'localhost:3000' } }, {}), null);
   assert.equal(checkRequestSecurity({ headers: { origin: 'http://127.0.0.1:4123', host: '127.0.0.1:4123' } }, {}), null);
 
+  // Simulate Cordis strict proxy that throws when accessing uninjected `connection` directly
+  const strictCordisCtx = { get: () => undefined };
+  Object.defineProperty(strictCordisCtx, 'connection', {
+    get() { throw new Error('cannot get property "connection" without inject'); },
+  });
+  assert.equal(checkRequestSecurity({ headers: { origin: 'dsh-app://app', host: '127.0.0.1:4123' } }, strictCordisCtx), null);
+
   const home = tmpHome();
   const cfgFile = path.join(home, 'devteam.json');
   const initCfg = normalizeConfig({

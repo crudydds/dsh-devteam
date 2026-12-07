@@ -5471,10 +5471,16 @@ function readJsonBody(req) {
   });
 }
 function checkRequestSecurity(req, ctx) {
-  const rejection = ctx?.connection?.requestRejection?.(req);
+  let conn;
+  try {
+    conn = typeof ctx?.get === "function" ? ctx.get("connection") : ctx?.connection;
+  } catch {
+    conn = void 0;
+  }
+  const rejection = conn?.requestRejection?.(req);
   if (rejection) return String(rejection.message || rejection.code || "Unauthorized");
   const origin = req.headers?.origin;
-  if (origin && !ALLOWED_ORIGINS.test(origin)) return `Forbidden origin: ${origin}`;
+  if (origin && origin !== "null" && !ALLOWED_ORIGINS.test(origin)) return `Forbidden origin: ${origin}`;
   const host = String(req.headers?.host || "");
   if (host && !/^(?:localhost|127\.0\.0\.1|\[::1\]|dsh\.local)(?::\d+)?$/i.test(host)) {
     return `Forbidden host: ${host}`;
@@ -5583,9 +5589,9 @@ function createApiHandler({
     boardCache = { at: 0, data: null };
   };
   return async function handleApi(req, res) {
-    const denied = checkRequestSecurity(req, ctx);
-    if (denied) return sendJson(res, 403, { ok: false, error: denied });
     try {
+      const denied = checkRequestSecurity(req, ctx);
+      if (denied) return sendJson(res, 403, { ok: false, error: denied });
       const url = new URL(req.url || "/", "http://localhost");
       const rest = url.pathname.startsWith(PREFIX) ? url.pathname.slice(PREFIX.length).replace(/\/+$/, "") || "/" : url.pathname;
       const cfg = getConfig();
@@ -5997,7 +6003,8 @@ async function apply(ctx, config = {}) {
     };
   }, "devteam: provider poller & nightly scheduler");
   ctx.inject?.(["webServer"], (c) => {
-    registerApiServer(c, { getConfig, poller, nightlyScheduler, home, configFile });
+    const ok = registerApiServer(c, { getConfig, poller, nightlyScheduler, home, configFile });
+    log("api-registered", { ok });
   });
   registerPromptSection(ctx, {
     getConfig,

@@ -123,7 +123,8 @@ export async function apply(ctx: DshHostContext, config: HostPluginConfig = {}):
   }, 'devteam: provider poller & nightly scheduler');
 
   ctx.inject?.(['webServer'], (c) => {
-    registerApiServer(c as unknown as DshHostContext, { getConfig, poller, nightlyScheduler, home, configFile });
+    const ok = registerApiServer(c as unknown as DshHostContext, { getConfig, poller, nightlyScheduler, home, configFile });
+    log('api-registered', { ok });
   });
 
   registerPromptSection(ctx, {

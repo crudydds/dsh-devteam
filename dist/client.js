@@ -378,19 +378,22 @@ ${budget.hint}` : ""}` : "";
   async function apiFetch(path, init = {}) {
     let res;
     try {
-      res = await fetch(BASE + path, {
-        headers: { "content-type": "application/json", ...init.headers || {} },
-        ...init
-      });
+      const extraHeaders = init.headers || {};
+      const headers = init.body !== void 0 ? { "content-type": "application/json", ...extraHeaders } : extraHeaders;
+      res = await fetch(BASE + path, { ...init, headers });
     } catch {
       throw new Error("\u65E0\u6CD5\u8FDE\u63A5 DevTeam Host API\uFF08/devteam\uFF09\uFF0C\u8BF7\u786E\u8BA4 dsh-devteam \u63D2\u4EF6\u5DF2\u52A0\u8F7D\u3002");
     }
+    const rawText = await res.text().catch(() => "");
     let data = null;
     try {
-      data = await res.json();
+      data = rawText ? JSON.parse(rawText) : null;
     } catch {
     }
-    if (!res.ok) throw new Error(data?.error || `\u8BF7\u6C42\u5931\u8D25 (${res.status})`);
+    if (!res.ok) {
+      const detail = data?.error || (rawText && rawText.length < 200 ? rawText.trim() : "");
+      throw new Error(detail ? `${detail} (${res.status})` : `\u8BF7\u6C42\u5931\u8D25 (${res.status})`);
+    }
     return data;
   }
   var apiGet = (path) => apiFetch(path);
