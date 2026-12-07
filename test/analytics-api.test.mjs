@@ -125,17 +125,24 @@ test('HTTP API security guard blocks evil origins/hosts and serves pools/roles C
   }), resSave);
   assert.equal(resSave.statusCode, 200);
 
-  // Update role chain & guardrails via HTTP API
+  // Update role chain, guardrails & enabled toggle via HTTP API
   const resRole = makeRes();
   await handler(makeReq('POST', '/devteam/roles/save', {
     role: 'backend',
     chain: ['relay-sonnet', 'c1'],
     guardrails: { softSteps: 30, hardSteps: 60 },
+    enabled: false,
   }), resRole);
   assert.equal(resRole.statusCode, 200);
   const updated = JSON.parse(fs.readFileSync(cfgFile, 'utf8'));
   assert.deepEqual(updated.roles.backend.chain, ['relay-sonnet', 'c1']);
   assert.equal(updated.roles.backend.guardrails.hardSteps, 60);
+  assert.equal(updated.roles.backend.enabled, false);
+
+  // Disabling lead role must be rejected with 400
+  const resLeadOff = makeRes();
+  await handler(makeReq('POST', '/devteam/roles/save', { role: 'lead', enabled: false }), resLeadOff);
+  assert.equal(resLeadOff.statusCode, 400);
 
   // Park & clear pool
   const resPark = makeRes();

@@ -151,7 +151,19 @@ export async function apply(ctx: DshHostContext, config: HostPluginConfig = {}):
 
   ctx.on('tools/pre-execute', async (exec: any, next: () => any) => {
     try {
-      if (exec?.agent && exec?.name) identity.enqueueDelegation(exec.agent, exec.name);
+      if (exec?.agent && exec?.name) {
+        const cfg = getConfig();
+        const disabledHit = Object.entries(cfg.roles || {}).find(
+          ([r, spec]) => r !== 'lead' && spec.tool === exec.name && spec.enabled === false,
+        );
+        if (disabledHit) {
+          const [rName, rSpec] = disabledHit;
+          const reason = `委派被拦截：角色「${rSpec.label || rName}」(${exec.name}) 已停用，请改派其他已启用角色或自行处理。`;
+          log('role-disabled', { role: rName, tool: exec.name });
+          return { kind: 'deny', reason };
+        }
+        identity.enqueueDelegation(exec.agent, exec.name);
+      }
     } catch (e: any) { log('error', { where: 'identity-enqueue', message: String(e?.message || e) }); }
     return next();
   }, true);

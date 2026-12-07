@@ -1095,6 +1095,22 @@ ${budget.hint}` : ""}` : "";
         setMsg({ type: "error", text: `\u6DFB\u52A0\u6A21\u578B\u5931\u8D25\uFF1A${e.message}` });
       }
     };
+    const toggleRoleEnabled = async (roleName, nextEnabled) => {
+      setSaving(`toggle:${roleName}`);
+      setMsg(null);
+      try {
+        await apiPost("/roles/save", { role: roleName, enabled: nextEnabled });
+        setMsg({
+          type: "ok",
+          text: nextEnabled ? `\u5DF2\u542F\u7528\u89D2\u8272\u300C${roleName}\u300D\uFF08\u5373\u65F6\u751F\u6548\uFF0C\u70B9\u51FB\u300C\u26A1 \u540C\u6B65\u59D4\u6D3E\u8DEF\u7531\u300D\u53EF\u5199\u5165 DSH \u5DE5\u5177\u5217\u8868\uFF09\u3002` : `\u5DF2\u505C\u7528\u89D2\u8272\u300C${roleName}\u300D\uFF08\u5373\u65F6\u751F\u6548\uFF0C\u4E0D\u518D\u5141\u8BB8\u59D4\u6D3E\u7ED9\u6B64\u89D2\u8272\uFF09\u3002`
+        });
+        await load(true);
+      } catch (e) {
+        setMsg({ type: "error", text: e.message });
+      } finally {
+        setSaving(null);
+      }
+    };
     const syncRoutes = async () => {
       setSyncing(true);
       setMsg(null);
@@ -1122,7 +1138,7 @@ ${budget.hint}` : ""}` : "";
       const b = f.breakdown || {};
       const breakdownTip = `\u6536\u655B ${b.convergence ?? "-"}/30 \xB7 \u5E76\u884C ${b.parallelism ?? "-"}/20 \xB7 \u4E0A\u4E0B\u6587 ${b.context ?? "-"}/20 \xB7 \u4EA7\u51FA ${b.outputEff ?? "-"}/15 \xB7 \u7A33\u5B9A ${b.stability ?? "-"}/15`;
       return /* @__PURE__ */ react_default.createElement("tr", { key: `${f.provider}|${f.model}|${f.role}`, style: { borderBottom: `1px solid ${SURFACE.border}` } }, /* @__PURE__ */ react_default.createElement("td", { style: { padding: "7px 8px", fontWeight: 600, fontFamily: "monospace", fontSize: 11.5 } }, f.model), /* @__PURE__ */ react_default.createElement("td", { style: { padding: "7px 8px" } }, /* @__PURE__ */ react_default.createElement(Pill, { color: COLORS.info }, f.role)), /* @__PURE__ */ react_default.createElement("td", { style: { padding: "7px 8px", fontWeight: 700, color: vColor, ...S.num }, title: breakdownTip }, f.score ?? "\u2014"), /* @__PURE__ */ react_default.createElement("td", { style: { padding: "7px 8px", ...S.num } }, f.sessions ?? 0), /* @__PURE__ */ react_default.createElement("td", { style: { padding: "7px 8px", whiteSpace: "nowrap", ...S.num, color: (f.p50Steps ?? 0) > (f.baselineSteps ?? 40) * 1.4 ? COLORS.danger : "inherit" } }, f.p50Steps ?? f.avgSteps ?? "\u2014", stepUnit, " ", /* @__PURE__ */ react_default.createElement("span", { style: { color: SURFACE.faintText } }, "/ ", f.baselineSteps ?? "\u2014")), /* @__PURE__ */ react_default.createElement("td", { style: { padding: "7px 8px", ...S.num, color: typeof f.avgToolsPerStep === "number" && f.avgToolsPerStep < 1.25 ? COLORS.warn : "inherit" } }, typeof f.avgToolsPerStep === "number" ? `${f.avgToolsPerStep}x` : "\u2014"), /* @__PURE__ */ react_default.createElement("td", { style: { padding: "7px 8px", whiteSpace: "nowrap", ...S.num } }, fmtTokens(f.p50Prompt ?? f.avgPrompt ?? 0), " ", /* @__PURE__ */ react_default.createElement("span", { style: { color: SURFACE.faintText } }, "\xB7 ", f.cacheHitPct ?? "\u2014", "%")), /* @__PURE__ */ react_default.createElement("td", { style: { padding: "7px 8px", ...S.num, color: typeof f.stableRatePct === "number" && f.stableRatePct < 75 ? COLORS.danger : "inherit" } }, typeof f.stableRatePct === "number" ? `${f.stableRatePct}%` : "\u2014"), /* @__PURE__ */ react_default.createElement("td", { style: { padding: "7px 8px" } }, /* @__PURE__ */ react_default.createElement("div", { style: { display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" } }, /* @__PURE__ */ react_default.createElement(Pill, { color: vColor, title: breakdownTip }, vLabel), /* @__PURE__ */ react_default.createElement("span", { style: { fontSize: 11.5, color: SURFACE.subtleText } }, f.note))));
-    }))))), /* @__PURE__ */ react_default.createElement("div", null, /* @__PURE__ */ react_default.createElement("div", { style: { ...S.between, marginBottom: 14 } }, /* @__PURE__ */ react_default.createElement("div", null, /* @__PURE__ */ react_default.createElement("strong", { style: { fontSize: 14 } }, "\u89D2\u8272\u5907\u9009\u94FE\u4E0E Token \u7194\u65AD\u62A4\u680F"), /* @__PURE__ */ react_default.createElement("div", { style: { fontSize: 12, color: SURFACE.subtleText } }, "\u62D6\u52A8\u6216\u70B9\u7BAD\u5934\u8C03\u6574\u6A21\u578B\u4F18\u5148\u7EA7\uFF1B\u8BBE\u7F6E\u6B65\u6570\u4E0E\u4E0A\u4E0B\u6587\u7194\u65AD\u7EBF\uFF0C\u9632\u6B62\u5355\u4E2A\u5B50\u4EE3\u7406\u5931\u63A7\u70E7\u5E72\u989D\u5EA6\u3002")), /* @__PURE__ */ react_default.createElement("div", { style: S.row }, msg && /* @__PURE__ */ react_default.createElement(Pill, { color: msg.type === "ok" ? COLORS.ok : COLORS.danger }, msg.text), dirtyRoleNames.length > 0 && /* @__PURE__ */ react_default.createElement(
+    }))))), /* @__PURE__ */ react_default.createElement("div", null, /* @__PURE__ */ react_default.createElement("div", { style: { ...S.between, marginBottom: 14 } }, /* @__PURE__ */ react_default.createElement("div", null, /* @__PURE__ */ react_default.createElement("strong", { style: { fontSize: 14 } }, "\u89D2\u8272\u5907\u9009\u94FE\u4E0E Token \u7194\u65AD\u62A4\u680F\uFF08\u5DF2\u542F\u7528 ", (data.roles || []).filter((r) => r.enabled !== false).length, " / ", (data.roles || []).length, "\uFF09"), /* @__PURE__ */ react_default.createElement("div", { style: { fontSize: 12, color: SURFACE.subtleText } }, "\u53EF\u6309\u9700\u542F\u7528\u6216\u505C\u7528\u5B50\u4EE3\u7406\u89D2\u8272\uFF08\u505C\u7528\u540E\u5373\u65F6\u62E6\u622A\u8C03\u7528\uFF0C\u540C\u6B65\u8DEF\u7531\u540E\u4ECE DSH \u5DE5\u5177\u5217\u8868\u79FB\u9664\uFF09\uFF1B\u62D6\u52A8\u6216\u70B9\u7BAD\u5934\u8C03\u6574\u6A21\u578B\u4F18\u5148\u7EA7\u3002")), /* @__PURE__ */ react_default.createElement("div", { style: S.row }, msg && /* @__PURE__ */ react_default.createElement(Pill, { color: msg.type === "ok" ? COLORS.ok : COLORS.danger }, msg.text), dirtyRoleNames.length > 0 && /* @__PURE__ */ react_default.createElement(
       "button",
       {
         type: "button",
@@ -1144,9 +1160,24 @@ ${budget.hint}` : ""}` : "";
     ))), /* @__PURE__ */ react_default.createElement("div", { style: { display: "flex", flexDirection: "column", gap: 12 } }, (data.roles || []).map((r) => {
       const d = drafts[r.name] || { chain: r.chain, effort: r.effort || "", guardrails: r.guardrails, dirty: false };
       const isLead = r.name === "lead";
+      const isEnabled = r.enabled !== false;
       const availableToAdd = (data.channels || []).filter((c) => !d.chain.includes(c.name));
       const headCh = chMap.get(d.chain[0]);
-      return /* @__PURE__ */ react_default.createElement("div", { key: r.name, style: { ...S.card, borderColor: d.dirty ? tint(COLORS.info, 45) : SURFACE.border } }, /* @__PURE__ */ react_default.createElement("div", { style: { ...S.between, marginBottom: 12 } }, /* @__PURE__ */ react_default.createElement("div", { style: S.row }, /* @__PURE__ */ react_default.createElement("strong", { style: { fontSize: 14 } }, r.label), /* @__PURE__ */ react_default.createElement(Pill, { color: isLead ? COLORS.violet : COLORS.info }, r.name), r.tool && /* @__PURE__ */ react_default.createElement("span", { style: { fontSize: 11.5, color: SURFACE.faintText, fontFamily: "monospace" } }, r.tool), r.readonly && /* @__PURE__ */ react_default.createElement(Pill, { color: COLORS.muted }, "\u53EA\u8BFB")), /* @__PURE__ */ react_default.createElement("div", { style: S.row }, headCh?.efforts?.length > 0 && /* @__PURE__ */ react_default.createElement(
+      return /* @__PURE__ */ react_default.createElement("div", { key: r.name, style: {
+        ...S.card,
+        opacity: isEnabled ? 1 : 0.62,
+        borderColor: !isEnabled ? SURFACE.border : d.dirty ? tint(COLORS.info, 45) : SURFACE.border
+      } }, /* @__PURE__ */ react_default.createElement("div", { style: { ...S.between, marginBottom: isEnabled ? 12 : 0 } }, /* @__PURE__ */ react_default.createElement("div", { style: S.row }, /* @__PURE__ */ react_default.createElement("strong", { style: { fontSize: 14 } }, r.label), /* @__PURE__ */ react_default.createElement(Pill, { color: isLead ? COLORS.violet : isEnabled ? COLORS.info : COLORS.muted }, r.name), !isEnabled && /* @__PURE__ */ react_default.createElement(Pill, { color: COLORS.warn }, "\u5DF2\u505C\u7528"), r.tool && /* @__PURE__ */ react_default.createElement("span", { style: { fontSize: 11.5, color: SURFACE.faintText, fontFamily: "monospace" } }, r.tool), r.readonly && /* @__PURE__ */ react_default.createElement(Pill, { color: COLORS.muted }, "\u53EA\u8BFB")), /* @__PURE__ */ react_default.createElement("div", { style: S.row }, !isLead && /* @__PURE__ */ react_default.createElement(
+        "button",
+        {
+          type: "button",
+          disabled: saving === `toggle:${r.name}`,
+          onClick: () => void toggleRoleEnabled(r.name, !isEnabled),
+          style: isEnabled ? { ...S.btn, height: 28, fontSize: 12, borderColor: tint(COLORS.ok, 45), color: COLORS.ok } : { ...S.btn, height: 28, fontSize: 12, borderColor: tint(COLORS.warn, 45), color: COLORS.warn },
+          title: isEnabled ? "\u70B9\u51FB\u505C\u7528\u6B64\u89D2\u8272" : "\u70B9\u51FB\u91CD\u65B0\u542F\u7528\u6B64\u89D2\u8272"
+        },
+        saving === `toggle:${r.name}` ? "\u5207\u6362\u4E2D\u2026" : isEnabled ? "\u25CF \u5DF2\u542F\u7528" : "\u25CB \u5DF2\u505C\u7528"
+      ), isEnabled && headCh?.efforts?.length > 0 && /* @__PURE__ */ react_default.createElement(
         "select",
         {
           value: d.effort,
@@ -1155,7 +1186,7 @@ ${budget.hint}` : ""}` : "";
         },
         /* @__PURE__ */ react_default.createElement("option", { value: "" }, "\u5F3A\u5EA6\uFF1A\u9ED8\u8BA4"),
         headCh.efforts.map((ef) => /* @__PURE__ */ react_default.createElement("option", { key: ef, value: ef }, "\u5F3A\u5EA6\uFF1A", ef))
-      ), /* @__PURE__ */ react_default.createElement(
+      ), isEnabled && /* @__PURE__ */ react_default.createElement(
         "button",
         {
           type: "button",
@@ -1164,7 +1195,7 @@ ${budget.hint}` : ""}` : "";
           style: d.dirty ? { ...S.btn, ...S.btnPrimary, height: 28 } : { ...S.btn, height: 28, opacity: 0.5 }
         },
         saving === r.name ? "\u4FDD\u5B58\u4E2D\u2026" : "\u4FDD\u5B58"
-      ))), /* @__PURE__ */ react_default.createElement("div", { style: { display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 12 } }, d.chain.map((chName, idx) => {
+      ))), isEnabled && /* @__PURE__ */ react_default.createElement(react_default.Fragment, null, /* @__PURE__ */ react_default.createElement("div", { style: { display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 12 } }, d.chain.map((chName, idx) => {
         const info = chMap.get(chName);
         const isFirst = idx === 0;
         const isMetered = info?.metered;
@@ -1252,7 +1283,7 @@ ${budget.hint}` : ""}` : "";
           value: Math.round((d.guardrails.hardContextTokens || 18e4) / 1e3),
           onChange: (v) => patchRole(r.name, (cur) => ({ ...cur, guardrails: { ...cur.guardrails, hardContextTokens: v * 1e3 } }))
         }
-      )));
+      ))));
     }))));
   }
 

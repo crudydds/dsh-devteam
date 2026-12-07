@@ -113,11 +113,12 @@ test('setup planProfilePatch skips exhausted pools and applyManagedBlock updates
     roles: {
       lead: { chain: ['cEmpty', 'cGood'] },
       backend: { tool: 'backend_engineer', chain: ['cEmpty', 'cGood'] },
+      scout: { tool: 'scout', enabled: false, chain: ['cEmpty', 'cGood'] },
     },
   });
   const plan = await planProfilePatch(cfg, { probe: false });
   assert.equal(plan.decisions.length, 1);
-  assert.equal(plan.decisions[0].tool, 'backend_engineer');
+  assert.equal(plan.decisions[0].tool, 'backend_engineer'); // disabled `scout` skipped!
 
   const first = applyManagedBlock('# existing\n- id: foo\n', plan.yamlBlock);
   const second = applyManagedBlock(first, plan.yamlBlock);

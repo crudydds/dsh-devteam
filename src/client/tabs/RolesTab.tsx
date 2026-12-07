@@ -126,6 +126,25 @@ export function RolesTab({ register }: { register?: (key: string, fn: () => Prom
     }
   };
 
+  const toggleRoleEnabled = async (roleName: string, nextEnabled: boolean) => {
+    setSaving(`toggle:${roleName}`);
+    setMsg(null);
+    try {
+      await apiPost('/roles/save', { role: roleName, enabled: nextEnabled });
+      setMsg({
+        type: 'ok',
+        text: nextEnabled
+          ? `已启用角色「${roleName}」（即时生效，点击「⚡ 同步委派路由」可写入 DSH 工具列表）。`
+          : `已停用角色「${roleName}」（即时生效，不再允许委派给此角色）。`,
+      });
+      await load(true);
+    } catch (e: any) {
+      setMsg({ type: 'error', text: e.message });
+    } finally {
+      setSaving(null);
+    }
+  };
+
   const syncRoutes = async () => {
     setSyncing(true);
     setMsg(null);
@@ -227,9 +246,11 @@ export function RolesTab({ register }: { register?: (key: string, fn: () => Prom
       <div>
       <div style={{ ...S.between, marginBottom: 14 }}>
         <div>
-          <strong style={{ fontSize: 14 }}>角色备选链与 Token 熔断护栏</strong>
+          <strong style={{ fontSize: 14 }}>
+            角色备选链与 Token 熔断护栏（已启用 {(data.roles || []).filter((r: any) => r.enabled !== false).length} / {(data.roles || []).length}）
+          </strong>
           <div style={{ fontSize: 12, color: SURFACE.subtleText }}>
-            拖动或点箭头调整模型优先级；设置步数与上下文熔断线，防止单个子代理失控烧干额度。
+            可按需启用或停用子代理角色（停用后即时拦截调用，同步路由后从 DSH 工具列表移除）；拖动或点箭头调整模型优先级。
           </div>
         </div>
         <div style={S.row}>
@@ -260,20 +281,39 @@ export function RolesTab({ register }: { register?: (key: string, fn: () => Prom
         {(data.roles || []).map((r: any) => {
           const d = drafts[r.name] || { chain: r.chain, effort: r.effort || '', guardrails: r.guardrails, dirty: false };
           const isLead = r.name === 'lead';
+          const isEnabled = r.enabled !== false;
           const availableToAdd = (data.channels || []).filter((c: any) => !d.chain.includes(c.name));
           const headCh = chMap.get(d.chain[0]);
 
           return (
-            <div key={r.name} style={{ ...S.card, borderColor: d.dirty ? tint(COLORS.info, 45) : SURFACE.border }}>
-              <div style={{ ...S.between, marginBottom: 12 }}>
+            <div key={r.name} style={{
+              ...S.card,
+              opacity: isEnabled ? 1 : 0.62,
+              borderColor: !isEnabled ? SURFACE.border : d.dirty ? tint(COLORS.info, 45) : SURFACE.border,
+            }}>
+              <div style={{ ...S.between, marginBottom: isEnabled ? 12 : 0 }}>
                 <div style={S.row}>
                   <strong style={{ fontSize: 14 }}>{r.label}</strong>
-                  <Pill color={isLead ? COLORS.violet : COLORS.info}>{r.name}</Pill>
+                  <Pill color={isLead ? COLORS.violet : isEnabled ? COLORS.info : COLORS.muted}>{r.name}</Pill>
+                  {!isEnabled && <Pill color={COLORS.warn}>已停用</Pill>}
                   {r.tool && <span style={{ fontSize: 11.5, color: SURFACE.faintText, fontFamily: 'monospace' }}>{r.tool}</span>}
                   {r.readonly && <Pill color={COLORS.muted}>只读</Pill>}
                 </div>
                 <div style={S.row}>
-                  {headCh?.efforts?.length > 0 && (
+                  {!isLead && (
+                    <button
+                      type="button"
+                      disabled={saving === `toggle:${r.name}`}
+                      onClick={() => void toggleRoleEnabled(r.name, !isEnabled)}
+                      style={isEnabled
+                        ? { ...S.btn, height: 28, fontSize: 12, borderColor: tint(COLORS.ok, 45), color: COLORS.ok }
+                        : { ...S.btn, height: 28, fontSize: 12, borderColor: tint(COLORS.warn, 45), color: COLORS.warn }}
+                      title={isEnabled ? '点击停用此角色' : '点击重新启用此角色'}
+                    >
+                      {saving === `toggle:${r.name}` ? '切换中…' : isEnabled ? '● 已启用' : '○ 已停用'}
+                    </button>
+                  )}
+                  {isEnabled && headCh?.efforts?.length > 0 && (
                     <select
                       value={d.effort}
                       onChange={(e) => patchRole(r.name, (cur) => ({ ...cur, effort: e.target.value }))}
@@ -283,16 +323,21 @@ export function RolesTab({ register }: { register?: (key: string, fn: () => Prom
                       {headCh.efforts.map((ef: string) => <option key={ef} value={ef}>强度：{ef}</option>)}
                     </select>
                   )}
-                  <button
-                    type="button"
-                    disabled={!d.dirty || saving === r.name}
-                    onClick={() => void saveRole(r.name)}
-                    style={d.dirty ? { ...S.btn, ...S.btnPrimary, height: 28 } : { ...S.btn, height: 28, opacity: 0.5 }}
-                  >
-                    {saving === r.name ? '保存中…' : '保存'}
-                  </button>
+                  {isEnabled && (
+                    <button
+                      type="button"
+                      disabled={!d.dirty || saving === r.name}
+                      onClick={() => void saveRole(r.name)}
+                      style={d.dirty ? { ...S.btn, ...S.btnPrimary, height: 28 } : { ...S.btn, height: 28, opacity: 0.5 }}
+                    >
+                      {saving === r.name ? '保存中…' : '保存'}
+                    </button>
+                  )}
                 </div>
               </div>
+
+              {isEnabled && (
+              <>
 
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
                 {d.chain.map((chName: string, idx: number) => {
@@ -397,6 +442,8 @@ export function RolesTab({ register }: { register?: (key: string, fn: () => Prom
                   onChange={(v) => patchRole(r.name, (cur) => ({ ...cur, guardrails: { ...cur.guardrails, hardContextTokens: v * 1000 } }))}
                 />
               </div>
+              </>
+              )}
             </div>
           );
         })}

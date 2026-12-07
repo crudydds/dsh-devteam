@@ -142,6 +142,7 @@ function buildRolesPayload(cfg: DevTeamConfig, snapshot: ProbeSnapshot | null, h
       name,
       label: r.label || name,
       tool: r.tool || null,
+      enabled: r.enabled !== false,
       readonly: Boolean(r.readonly),
       effort: r.effort || null,
       escalate: r.escalate || null,
@@ -373,6 +374,12 @@ export function createApiHandler({
         if (body.effort !== undefined) {
           if (body.effort) next.roles[role].effort = String(body.effort);
           else delete next.roles[role].effort;
+        }
+        if (typeof body.enabled === 'boolean') {
+          if (role === 'lead' && !body.enabled) {
+            return sendJson(res, 400, { ok: false, error: '总管角色（lead）不可停用' });
+          }
+          next.roles[role].enabled = body.enabled;
         }
         saveConfig(next, { file: configFile, home });
         return sendJson(res, 200, { ok: true, role: next.roles[role] });

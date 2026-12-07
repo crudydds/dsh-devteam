@@ -66,6 +66,16 @@ export function composeRolePrompt({
   }
   if (typeof spec.prompt === 'string' && spec.prompt.trim()) parts.push(spec.prompt.trim());
 
+  // Inform Lead if any subagent roles were manually disabled so it never wastes a step calling them
+  if (!isChild) {
+    const disabled = Object.entries(cfg.roles || {})
+      .filter(([r, s]) => r !== 'lead' && s.enabled === false)
+      .map(([r, s]) => `${s.label || r}${s.tool ? `(${s.tool})` : ''}`);
+    if (disabled.length > 0) {
+      parts.push(`【已停用角色（严禁委派）】：${disabled.join('、')}`);
+    }
+  }
+
   // For fresh Lead sessions (steps <= 3), automatically inject concise project docs/STATUS.md so
   // starting a new session after `/team handoff` never loses memory!
   if (!isChild && repoRoot && (budgetState?.steps || 0) <= 3) {

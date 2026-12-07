@@ -92,6 +92,7 @@ export interface RoleConfig {
   label?: string;
   tool?: string;
   persona?: string;
+  enabled?: boolean;
   readonly?: boolean;
   effort?: string;
   escalate?: string;
