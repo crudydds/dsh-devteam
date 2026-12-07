@@ -353,7 +353,7 @@ export function discoverDshResources({ home, profile }: { home?: string; profile
       ...meta,
       poolId,
       provider: provName,
-      models: pickRepresentativeModels(rawModels, 4),
+      models: pickRepresentativeModels(rawModels, 30),
     });
   }
 

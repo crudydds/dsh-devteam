@@ -29,22 +29,28 @@ export function RolesTab({ register }: { register?: (key: string, fn: () => Prom
   const [msg, setMsg] = useState<{ type: 'ok' | 'error'; text: string } | null>(null);
   const [dragInfo, setDragInfo] = useState<{ role: string; idx: number } | null>(null);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (preserveDirty = false) => {
     try {
       const res = await apiGet('/roles');
       setData(res);
-      const init: Record<string, any> = {};
-      for (const r of res.roles || []) {
-        init[r.name] = { chain: [...r.chain], effort: r.effort || '', guardrails: { ...r.guardrails }, dirty: false };
-      }
-      setDrafts(init);
+      setDrafts((prev) => {
+        const next: Record<string, any> = {};
+        for (const r of res.roles || []) {
+          if (preserveDirty && prev[r.name]?.dirty) {
+            next[r.name] = prev[r.name];
+          } else {
+            next[r.name] = { chain: [...r.chain], effort: r.effort || '', guardrails: { ...r.guardrails }, dirty: false };
+          }
+        }
+        return next;
+      });
     } catch (e: any) {
       setMsg({ type: 'error', text: e.message });
     }
   }, []);
 
-  useEffect(() => { void load(); }, [load]);
-  useEffect(() => { register?.('roles', load); }, [register, load]);
+  useEffect(() => { void load(false); }, [load]);
+  useEffect(() => { register?.('roles', () => load(true)); }, [register, load]);
 
   const patchRole = (roleName: string, updater: (cur: any) => any) => {
     setDrafts((prev) => ({ ...prev, [roleName]: { ...updater(prev[roleName]), dirty: true } }));
@@ -67,12 +73,56 @@ export function RolesTab({ register }: { register?: (key: string, fn: () => Prom
     setMsg(null);
     try {
       await apiPost('/roles/save', { role: roleName, chain: d.chain, effort: d.effort || null, guardrails: d.guardrails });
+      // Clear dirty flag ONLY for the saved role so other unsaved roles' drafts are preserved!
+      setDrafts((prev) => (prev[roleName] ? { ...prev, [roleName]: { ...prev[roleName], dirty: false } } : prev));
       setMsg({ type: 'ok', text: `已保存角色「${roleName}」配置并即时生效。` });
-      await load();
+      await load(true);
     } catch (e: any) {
       setMsg({ type: 'error', text: e.message });
     } finally {
       setSaving(null);
+    }
+  };
+
+  const dirtyRoleNames = Object.entries(drafts).filter(([, d]) => d?.dirty).map(([k]) => k);
+
+  const saveAllDirty = async () => {
+    if (!dirtyRoleNames.length) return;
+    setSaving('__all__');
+    setMsg(null);
+    try {
+      for (const roleName of dirtyRoleNames) {
+        const d = drafts[roleName];
+        if (!d) continue;
+        await apiPost('/roles/save', { role: roleName, chain: d.chain, effort: d.effort || null, guardrails: d.guardrails });
+      }
+      setMsg({ type: 'ok', text: `已批量保存 ${dirtyRoleNames.length} 个角色配置并即时生效。` });
+      await load(false);
+    } catch (e: any) {
+      setMsg({ type: 'error', text: `批量保存失败：${e.message}` });
+      await load(true);
+    } finally {
+      setSaving(null);
+    }
+  };
+
+  const addModelFromPoolToRole = async (roleName: string, encoded: string) => {
+    const [pool, provider, vendor, ...rest] = encoded.split('|');
+    const model = rest.join('|');
+    if (!pool || !provider || !model) return;
+    setMsg(null);
+    try {
+      const res = await apiPost('/channels/add', { pool, provider, model, vendor });
+      const chName = res?.channel;
+      if (!chName) throw new Error('未能创建通道');
+      patchRole(roleName, (cur) => ({
+        ...cur,
+        chain: cur.chain.includes(chName) ? cur.chain : [...cur.chain, chName],
+      }));
+      await load(true);
+      setMsg({ type: 'ok', text: `已自动创建通道「${chName}」并加入角色「${roleName}」（记得点击保存）。` });
+    } catch (e: any) {
+      setMsg({ type: 'error', text: `添加模型失败：${e.message}` });
     }
   };
 
@@ -92,6 +142,14 @@ export function RolesTab({ register }: { register?: (key: string, fn: () => Prom
   if (!data) return <div style={{ padding: 36, textAlign: 'center', color: SURFACE.subtleText }}>加载角色配置中…</div>;
   const chMap = new Map<string, any>((data.channels || []).map((c: any) => [c.name, c]));
   const fitnessList: any[] = data.modelFitness || [];
+  // Collect ALL unconfigured models across every DSH pool so users can pick any model directly in RolesTab!
+  const unconfiguredPoolModels = (data.poolModels || [])
+    .map((pm: any) => ({
+      pool: pm.pool,
+      label: pm.label || pm.pool,
+      models: (pm.models || []).filter((m: any) => !m.configured),
+    }))
+    .filter((pm: any) => pm.models.length > 0);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
@@ -176,6 +234,16 @@ export function RolesTab({ register }: { register?: (key: string, fn: () => Prom
         </div>
         <div style={S.row}>
           {msg && <Pill color={msg.type === 'ok' ? COLORS.ok : COLORS.danger}>{msg.text}</Pill>}
+          {dirtyRoleNames.length > 0 && (
+            <button
+              type="button"
+              disabled={saving !== null}
+              onClick={() => void saveAllDirty()}
+              style={{ ...S.btn, borderColor: tint(COLORS.ok, 50), color: COLORS.ok, height: 30, fontWeight: 600 }}
+            >
+              {saving === '__all__' ? '批量保存中…' : `💾 全部保存 (${dirtyRoleNames.length})`}
+            </button>
+          )}
           <button
             type="button"
             disabled={syncing}
@@ -264,17 +332,40 @@ export function RolesTab({ register }: { register?: (key: string, fn: () => Prom
                     </div>
                   );
                 })}
-                {availableToAdd.length > 0 && (
+                {(availableToAdd.length > 0 || unconfiguredPoolModels.length > 0) && (
                   <select
                     value=""
                     onChange={(e) => {
-                      if (!e.target.value) return;
-                      patchRole(r.name, (cur) => ({ ...cur, chain: [...cur.chain, e.target.value] }));
+                      const val = e.target.value;
+                      if (!val) return;
+                      if (val.startsWith('__new__:')) {
+                        void addModelFromPoolToRole(r.name, val.slice(8));
+                      } else {
+                        patchRole(r.name, (cur) => ({ ...cur, chain: [...cur.chain, val] }));
+                      }
                     }}
-                    style={{ ...S.select, height: 28, fontSize: 12 }}
+                    style={{ ...S.select, height: 28, fontSize: 12, maxWidth: 240 }}
                   >
-                    <option value="">+ 添加通道…</option>
-                    {availableToAdd.map((c: any) => <option key={c.name} value={c.name}>{c.name} ({c.pool})</option>)}
+                    <option value="">+ 添加模型 / 通道…</option>
+                    {availableToAdd.length > 0 && (
+                      <optgroup label="已配置通道">
+                        {availableToAdd.map((c: any) => (
+                          <option key={c.name} value={c.name}>{c.name} ({c.model} · {c.pool})</option>
+                        ))}
+                      </optgroup>
+                    )}
+                    {unconfiguredPoolModels.map((pm: any) => (
+                      <optgroup key={pm.pool} label={`未接入模型 · ${pm.label}`}>
+                        {pm.models.map((m: any) => (
+                          <option
+                            key={`${pm.pool}|${m.provider}|${m.id}`}
+                            value={`__new__:${pm.pool}|${m.provider}|${m.vendor || 'custom'}|${m.id}`}
+                          >
+                            + {m.id}
+                          </option>
+                        ))}
+                      </optgroup>
+                    ))}
                   </select>
                 )}
               </div>

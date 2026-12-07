@@ -1003,24 +1003,30 @@ ${budget.hint}` : ""}` : "";
     const [syncing, setSyncing] = useState(false);
     const [msg, setMsg] = useState(null);
     const [dragInfo, setDragInfo] = useState(null);
-    const load = useCallback(async () => {
+    const load = useCallback(async (preserveDirty = false) => {
       try {
         const res = await apiGet("/roles");
         setData(res);
-        const init = {};
-        for (const r of res.roles || []) {
-          init[r.name] = { chain: [...r.chain], effort: r.effort || "", guardrails: { ...r.guardrails }, dirty: false };
-        }
-        setDrafts(init);
+        setDrafts((prev) => {
+          const next = {};
+          for (const r of res.roles || []) {
+            if (preserveDirty && prev[r.name]?.dirty) {
+              next[r.name] = prev[r.name];
+            } else {
+              next[r.name] = { chain: [...r.chain], effort: r.effort || "", guardrails: { ...r.guardrails }, dirty: false };
+            }
+          }
+          return next;
+        });
       } catch (e) {
         setMsg({ type: "error", text: e.message });
       }
     }, []);
     useEffect(() => {
-      void load();
+      void load(false);
     }, [load]);
     useEffect(() => {
-      register?.("roles", load);
+      register?.("roles", () => load(true));
     }, [register, load]);
     const patchRole = (roleName, updater) => {
       setDrafts((prev) => ({ ...prev, [roleName]: { ...updater(prev[roleName]), dirty: true } }));
@@ -1041,12 +1047,52 @@ ${budget.hint}` : ""}` : "";
       setMsg(null);
       try {
         await apiPost("/roles/save", { role: roleName, chain: d.chain, effort: d.effort || null, guardrails: d.guardrails });
+        setDrafts((prev) => prev[roleName] ? { ...prev, [roleName]: { ...prev[roleName], dirty: false } } : prev);
         setMsg({ type: "ok", text: `\u5DF2\u4FDD\u5B58\u89D2\u8272\u300C${roleName}\u300D\u914D\u7F6E\u5E76\u5373\u65F6\u751F\u6548\u3002` });
-        await load();
+        await load(true);
       } catch (e) {
         setMsg({ type: "error", text: e.message });
       } finally {
         setSaving(null);
+      }
+    };
+    const dirtyRoleNames = Object.entries(drafts).filter(([, d]) => d?.dirty).map(([k]) => k);
+    const saveAllDirty = async () => {
+      if (!dirtyRoleNames.length) return;
+      setSaving("__all__");
+      setMsg(null);
+      try {
+        for (const roleName of dirtyRoleNames) {
+          const d = drafts[roleName];
+          if (!d) continue;
+          await apiPost("/roles/save", { role: roleName, chain: d.chain, effort: d.effort || null, guardrails: d.guardrails });
+        }
+        setMsg({ type: "ok", text: `\u5DF2\u6279\u91CF\u4FDD\u5B58 ${dirtyRoleNames.length} \u4E2A\u89D2\u8272\u914D\u7F6E\u5E76\u5373\u65F6\u751F\u6548\u3002` });
+        await load(false);
+      } catch (e) {
+        setMsg({ type: "error", text: `\u6279\u91CF\u4FDD\u5B58\u5931\u8D25\uFF1A${e.message}` });
+        await load(true);
+      } finally {
+        setSaving(null);
+      }
+    };
+    const addModelFromPoolToRole = async (roleName, encoded) => {
+      const [pool, provider, vendor, ...rest] = encoded.split("|");
+      const model = rest.join("|");
+      if (!pool || !provider || !model) return;
+      setMsg(null);
+      try {
+        const res = await apiPost("/channels/add", { pool, provider, model, vendor });
+        const chName = res?.channel;
+        if (!chName) throw new Error("\u672A\u80FD\u521B\u5EFA\u901A\u9053");
+        patchRole(roleName, (cur) => ({
+          ...cur,
+          chain: cur.chain.includes(chName) ? cur.chain : [...cur.chain, chName]
+        }));
+        await load(true);
+        setMsg({ type: "ok", text: `\u5DF2\u81EA\u52A8\u521B\u5EFA\u901A\u9053\u300C${chName}\u300D\u5E76\u52A0\u5165\u89D2\u8272\u300C${roleName}\u300D\uFF08\u8BB0\u5F97\u70B9\u51FB\u4FDD\u5B58\uFF09\u3002` });
+      } catch (e) {
+        setMsg({ type: "error", text: `\u6DFB\u52A0\u6A21\u578B\u5931\u8D25\uFF1A${e.message}` });
       }
     };
     const syncRoutes = async () => {
@@ -1064,6 +1110,11 @@ ${budget.hint}` : ""}` : "";
     if (!data) return /* @__PURE__ */ react_default.createElement("div", { style: { padding: 36, textAlign: "center", color: SURFACE.subtleText } }, "\u52A0\u8F7D\u89D2\u8272\u914D\u7F6E\u4E2D\u2026");
     const chMap = new Map((data.channels || []).map((c) => [c.name, c]));
     const fitnessList = data.modelFitness || [];
+    const unconfiguredPoolModels = (data.poolModels || []).map((pm) => ({
+      pool: pm.pool,
+      label: pm.label || pm.pool,
+      models: (pm.models || []).filter((m) => !m.configured)
+    })).filter((pm) => pm.models.length > 0);
     return /* @__PURE__ */ react_default.createElement("div", { style: { display: "flex", flexDirection: "column", gap: 16 } }, fitnessList.length > 0 && /* @__PURE__ */ react_default.createElement("div", { style: S.card }, /* @__PURE__ */ react_default.createElement("div", { style: S.cardTitle }, /* @__PURE__ */ react_default.createElement("span", null, "\u{1F9EA} \u6A21\u578B-\u89D2\u8272\u5B9E\u6D4B\u9002\u914D\u4F53\u68C0\uFF08\u6309\u89D2\u8272\u72EC\u7ACB\u57FA\u7EBF 5 \u7EF4\u8BC4\u5206\uFF09"), /* @__PURE__ */ react_default.createElement("span", { style: { fontSize: 11.5, color: SURFACE.faintText, fontWeight: 400 } }, "\u6536\u655B\u6548\u7387(30) \xB7 \u5E76\u884C\u5EA6(20) \xB7 \u4E0A\u4E0B\u6587\u7F13\u5B58(20) \xB7 \u4EA7\u51FA\u6BD4(15) \xB7 \u7A33\u5B9A\u6027(15) \xB7 \u5C11\u4E8E 3 \u6B21\u6807\u6837\u672C\u4E0D\u8DB3")), /* @__PURE__ */ react_default.createElement("div", { style: { overflowX: "auto" } }, /* @__PURE__ */ react_default.createElement("table", { style: { width: "100%", borderCollapse: "collapse", fontSize: 12 } }, /* @__PURE__ */ react_default.createElement("thead", null, /* @__PURE__ */ react_default.createElement("tr", { style: { textAlign: "left", color: SURFACE.faintText, borderBottom: `1px solid ${SURFACE.border}` } }, ["\u6A21\u578B", "\u89D2\u8272", "\u7EFC\u5408\u5206", "\u6837\u672C", "P50 \u6B65\u6570 / \u57FA\u7EBF", "\u5E76\u884C\u5EA6", "P50 \u4E0A\u4E0B\u6587 / \u7F13\u5B58", "\u7A33\u5B9A\u7387", "\u8BCA\u65AD\u7ED3\u8BBA"].map((t) => /* @__PURE__ */ react_default.createElement("th", { key: t, style: { padding: "6px 8px", fontWeight: 550, whiteSpace: "nowrap" } }, t)))), /* @__PURE__ */ react_default.createElement("tbody", null, fitnessList.slice(0, 14).map((f) => {
       const vColor = f.verdict === "recommended" ? COLORS.ok : f.verdict === "caution" ? COLORS.danger : f.verdict === "insufficient" ? COLORS.muted : COLORS.info;
       const vLabel = f.verdict === "recommended" ? "\u4E3B\u529B\u63A8\u8350" : f.verdict === "caution" ? "\u4E0D\u5EFA\u8BAE\u4E3B\u529B" : f.verdict === "insufficient" ? "\u6837\u672C\u4E0D\u8DB3" : "\u5E38\u89C4\u53EF\u7528";
@@ -1071,7 +1122,16 @@ ${budget.hint}` : ""}` : "";
       const b = f.breakdown || {};
       const breakdownTip = `\u6536\u655B ${b.convergence ?? "-"}/30 \xB7 \u5E76\u884C ${b.parallelism ?? "-"}/20 \xB7 \u4E0A\u4E0B\u6587 ${b.context ?? "-"}/20 \xB7 \u4EA7\u51FA ${b.outputEff ?? "-"}/15 \xB7 \u7A33\u5B9A ${b.stability ?? "-"}/15`;
       return /* @__PURE__ */ react_default.createElement("tr", { key: `${f.provider}|${f.model}|${f.role}`, style: { borderBottom: `1px solid ${SURFACE.border}` } }, /* @__PURE__ */ react_default.createElement("td", { style: { padding: "7px 8px", fontWeight: 600, fontFamily: "monospace", fontSize: 11.5 } }, f.model), /* @__PURE__ */ react_default.createElement("td", { style: { padding: "7px 8px" } }, /* @__PURE__ */ react_default.createElement(Pill, { color: COLORS.info }, f.role)), /* @__PURE__ */ react_default.createElement("td", { style: { padding: "7px 8px", fontWeight: 700, color: vColor, ...S.num }, title: breakdownTip }, f.score ?? "\u2014"), /* @__PURE__ */ react_default.createElement("td", { style: { padding: "7px 8px", ...S.num } }, f.sessions ?? 0), /* @__PURE__ */ react_default.createElement("td", { style: { padding: "7px 8px", whiteSpace: "nowrap", ...S.num, color: (f.p50Steps ?? 0) > (f.baselineSteps ?? 40) * 1.4 ? COLORS.danger : "inherit" } }, f.p50Steps ?? f.avgSteps ?? "\u2014", stepUnit, " ", /* @__PURE__ */ react_default.createElement("span", { style: { color: SURFACE.faintText } }, "/ ", f.baselineSteps ?? "\u2014")), /* @__PURE__ */ react_default.createElement("td", { style: { padding: "7px 8px", ...S.num, color: typeof f.avgToolsPerStep === "number" && f.avgToolsPerStep < 1.25 ? COLORS.warn : "inherit" } }, typeof f.avgToolsPerStep === "number" ? `${f.avgToolsPerStep}x` : "\u2014"), /* @__PURE__ */ react_default.createElement("td", { style: { padding: "7px 8px", whiteSpace: "nowrap", ...S.num } }, fmtTokens(f.p50Prompt ?? f.avgPrompt ?? 0), " ", /* @__PURE__ */ react_default.createElement("span", { style: { color: SURFACE.faintText } }, "\xB7 ", f.cacheHitPct ?? "\u2014", "%")), /* @__PURE__ */ react_default.createElement("td", { style: { padding: "7px 8px", ...S.num, color: typeof f.stableRatePct === "number" && f.stableRatePct < 75 ? COLORS.danger : "inherit" } }, typeof f.stableRatePct === "number" ? `${f.stableRatePct}%` : "\u2014"), /* @__PURE__ */ react_default.createElement("td", { style: { padding: "7px 8px" } }, /* @__PURE__ */ react_default.createElement("div", { style: { display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" } }, /* @__PURE__ */ react_default.createElement(Pill, { color: vColor, title: breakdownTip }, vLabel), /* @__PURE__ */ react_default.createElement("span", { style: { fontSize: 11.5, color: SURFACE.subtleText } }, f.note))));
-    }))))), /* @__PURE__ */ react_default.createElement("div", null, /* @__PURE__ */ react_default.createElement("div", { style: { ...S.between, marginBottom: 14 } }, /* @__PURE__ */ react_default.createElement("div", null, /* @__PURE__ */ react_default.createElement("strong", { style: { fontSize: 14 } }, "\u89D2\u8272\u5907\u9009\u94FE\u4E0E Token \u7194\u65AD\u62A4\u680F"), /* @__PURE__ */ react_default.createElement("div", { style: { fontSize: 12, color: SURFACE.subtleText } }, "\u62D6\u52A8\u6216\u70B9\u7BAD\u5934\u8C03\u6574\u6A21\u578B\u4F18\u5148\u7EA7\uFF1B\u8BBE\u7F6E\u6B65\u6570\u4E0E\u4E0A\u4E0B\u6587\u7194\u65AD\u7EBF\uFF0C\u9632\u6B62\u5355\u4E2A\u5B50\u4EE3\u7406\u5931\u63A7\u70E7\u5E72\u989D\u5EA6\u3002")), /* @__PURE__ */ react_default.createElement("div", { style: S.row }, msg && /* @__PURE__ */ react_default.createElement(Pill, { color: msg.type === "ok" ? COLORS.ok : COLORS.danger }, msg.text), /* @__PURE__ */ react_default.createElement(
+    }))))), /* @__PURE__ */ react_default.createElement("div", null, /* @__PURE__ */ react_default.createElement("div", { style: { ...S.between, marginBottom: 14 } }, /* @__PURE__ */ react_default.createElement("div", null, /* @__PURE__ */ react_default.createElement("strong", { style: { fontSize: 14 } }, "\u89D2\u8272\u5907\u9009\u94FE\u4E0E Token \u7194\u65AD\u62A4\u680F"), /* @__PURE__ */ react_default.createElement("div", { style: { fontSize: 12, color: SURFACE.subtleText } }, "\u62D6\u52A8\u6216\u70B9\u7BAD\u5934\u8C03\u6574\u6A21\u578B\u4F18\u5148\u7EA7\uFF1B\u8BBE\u7F6E\u6B65\u6570\u4E0E\u4E0A\u4E0B\u6587\u7194\u65AD\u7EBF\uFF0C\u9632\u6B62\u5355\u4E2A\u5B50\u4EE3\u7406\u5931\u63A7\u70E7\u5E72\u989D\u5EA6\u3002")), /* @__PURE__ */ react_default.createElement("div", { style: S.row }, msg && /* @__PURE__ */ react_default.createElement(Pill, { color: msg.type === "ok" ? COLORS.ok : COLORS.danger }, msg.text), dirtyRoleNames.length > 0 && /* @__PURE__ */ react_default.createElement(
+      "button",
+      {
+        type: "button",
+        disabled: saving !== null,
+        onClick: () => void saveAllDirty(),
+        style: { ...S.btn, borderColor: tint(COLORS.ok, 50), color: COLORS.ok, height: 30, fontWeight: 600 }
+      },
+      saving === "__all__" ? "\u6279\u91CF\u4FDD\u5B58\u4E2D\u2026" : `\u{1F4BE} \u5168\u90E8\u4FDD\u5B58 (${dirtyRoleNames.length})`
+    ), /* @__PURE__ */ react_default.createElement(
       "button",
       {
         type: "button",
@@ -1138,18 +1198,32 @@ ${budget.hint}` : ""}` : "";
           idx < d.chain.length - 1 && /* @__PURE__ */ react_default.createElement("button", { type: "button", onClick: () => moveChannel(r.name, idx, idx + 1), style: { border: "none", background: "transparent", color: "inherit", cursor: "pointer", padding: "0 2px", opacity: 0.7 } }, "\u2192"),
           d.chain.length > 1 && /* @__PURE__ */ react_default.createElement("button", { type: "button", onClick: () => patchRole(r.name, (cur) => ({ ...cur, chain: cur.chain.filter((x) => x !== chName) })), style: { border: "none", background: "transparent", color: COLORS.danger, cursor: "pointer", padding: "0 2px" } }, "\xD7")
         );
-      }), availableToAdd.length > 0 && /* @__PURE__ */ react_default.createElement(
+      }), (availableToAdd.length > 0 || unconfiguredPoolModels.length > 0) && /* @__PURE__ */ react_default.createElement(
         "select",
         {
           value: "",
           onChange: (e) => {
-            if (!e.target.value) return;
-            patchRole(r.name, (cur) => ({ ...cur, chain: [...cur.chain, e.target.value] }));
+            const val = e.target.value;
+            if (!val) return;
+            if (val.startsWith("__new__:")) {
+              void addModelFromPoolToRole(r.name, val.slice(8));
+            } else {
+              patchRole(r.name, (cur) => ({ ...cur, chain: [...cur.chain, val] }));
+            }
           },
-          style: { ...S.select, height: 28, fontSize: 12 }
+          style: { ...S.select, height: 28, fontSize: 12, maxWidth: 240 }
         },
-        /* @__PURE__ */ react_default.createElement("option", { value: "" }, "+ \u6DFB\u52A0\u901A\u9053\u2026"),
-        availableToAdd.map((c) => /* @__PURE__ */ react_default.createElement("option", { key: c.name, value: c.name }, c.name, " (", c.pool, ")"))
+        /* @__PURE__ */ react_default.createElement("option", { value: "" }, "+ \u6DFB\u52A0\u6A21\u578B / \u901A\u9053\u2026"),
+        availableToAdd.length > 0 && /* @__PURE__ */ react_default.createElement("optgroup", { label: "\u5DF2\u914D\u7F6E\u901A\u9053" }, availableToAdd.map((c) => /* @__PURE__ */ react_default.createElement("option", { key: c.name, value: c.name }, c.name, " (", c.model, " \xB7 ", c.pool, ")"))),
+        unconfiguredPoolModels.map((pm) => /* @__PURE__ */ react_default.createElement("optgroup", { key: pm.pool, label: `\u672A\u63A5\u5165\u6A21\u578B \xB7 ${pm.label}` }, pm.models.map((m) => /* @__PURE__ */ react_default.createElement(
+          "option",
+          {
+            key: `${pm.pool}|${m.provider}|${m.id}`,
+            value: `__new__:${pm.pool}|${m.provider}|${m.vendor || "custom"}|${m.id}`
+          },
+          "+ ",
+          m.id
+        ))))
       )), /* @__PURE__ */ react_default.createElement("div", { style: { display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap", paddingTop: 10, borderTop: `1px dashed ${SURFACE.border}`, fontSize: 11.5, color: SURFACE.subtleText } }, /* @__PURE__ */ react_default.createElement("span", { style: { fontWeight: 600 } }, "Token \u62A4\u680F\uFF1A"), !isLead && /* @__PURE__ */ react_default.createElement(
         NumField,
         {

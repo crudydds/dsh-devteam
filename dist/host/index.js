@@ -3539,7 +3539,7 @@ function discoverDshResources({ home, profile } = {}) {
       ...meta,
       poolId,
       provider: provName,
-      models: pickRepresentativeModels(rawModels, 4)
+      models: pickRepresentativeModels(rawModels, 30)
     });
   }
   const hasDeepseekPool = out.some((p) => p.poolId === "deepseek-api" || p.provider === "deepseek-official");
@@ -5693,11 +5693,45 @@ function buildRolesPayload(cfg, snapshot, home) {
     metered: cfg.pools?.[poolOf(cfg, name2)]?.metered === true,
     efforts: caps[name2]?.efforts || []
   }));
-  const poolModels = Object.entries(snapshot?.pools || {}).map(([pool, info]) => ({
-    pool,
-    label: cfg.pools?.[pool]?.label || pool,
-    models: Array.isArray(info.models) ? info.models : []
-  }));
+  const configuredRoutes = /* @__PURE__ */ new Set();
+  for (const ch of Object.values(cfg.channels || {})) {
+    const bare = ch.model.startsWith(ch.provider + "/") ? ch.model.slice(ch.provider.length + 1) : ch.model;
+    configuredRoutes.add(`${ch.provider}|${bare}`);
+  }
+  const poolModelsMap = /* @__PURE__ */ new Map();
+  const pushPoolModel = (pool, m) => {
+    const entry = poolModelsMap.get(pool) || {
+      pool,
+      label: cfg.pools?.[pool]?.label || pool,
+      models: [],
+      seen: /* @__PURE__ */ new Set()
+    };
+    const bare = m.id.startsWith(m.provider + "/") ? m.id.slice(m.provider.length + 1) : m.id;
+    const key = `${m.provider}|${bare}`;
+    if (entry.seen.has(key)) return;
+    entry.seen.add(key);
+    entry.models.push({
+      id: bare,
+      name: m.name || bare,
+      provider: m.provider,
+      vendor: m.vendor || cfg.pools?.[pool]?.vendor || "unknown",
+      configured: configuredRoutes.has(key)
+    });
+    poolModelsMap.set(pool, entry);
+  };
+  for (const [pool, info] of Object.entries(snapshot?.pools || {})) {
+    for (const m of info.models || []) {
+      if (m?.id && m?.provider) pushPoolModel(pool, m);
+    }
+  }
+  const profileProviders = readProfileProviders(cfg, home);
+  for (const [prov, spec] of Object.entries(profileProviders)) {
+    const pool = poolForProvider(cfg, prov) || prov;
+    for (const m of spec.models || []) {
+      if (m?.id) pushPoolModel(pool, { id: m.id, name: m.name || m.id, provider: prov, vendor: m.vendor });
+    }
+  }
+  const poolModels = [...poolModelsMap.values()].map(({ seen: _s, ...rest }) => rest);
   const modelFitness = computeModelRoleFitness(scanSessions(cfg, { home }), cfg);
   return { roles, channels, poolModels, modelFitness, policy: cfg.policy };
 }

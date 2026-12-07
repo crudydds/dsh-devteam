@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { channelCapabilities, isObject, poolOf, saveConfig } from '../../shared/config';
+import { channelCapabilities, isObject, poolForProvider, poolOf, readProfileProviders, saveConfig } from '../../shared/config';
 import { activePark, bindingWindow, clearPool, parkPool } from '../../shared/state';
 import { listAdapterMeta, loadAdapters, probeOnePool } from '../providers/registry';
 import { mergeDshIntoConfig } from '../providers/discover';
@@ -159,11 +159,47 @@ function buildRolesPayload(cfg: DevTeamConfig, snapshot: ProbeSnapshot | null, h
     efforts: caps[name]?.efforts || [],
   }));
 
-  const poolModels = Object.entries(snapshot?.pools || {}).map(([pool, info]) => ({
-    pool,
-    label: cfg.pools?.[pool]?.label || pool,
-    models: Array.isArray(info.models) ? info.models : [],
-  }));
+  // Merge live probe-discovered models + DSH profile models and compute `configured` fresh against cfg.channels
+  const configuredRoutes = new Set<string>();
+  for (const ch of Object.values(cfg.channels || {})) {
+    const bare = ch.model.startsWith(ch.provider + '/') ? ch.model.slice(ch.provider.length + 1) : ch.model;
+    configuredRoutes.add(`${ch.provider}|${bare}`);
+  }
+  const poolModelsMap = new Map<string, { pool: string; label: string; models: Array<{ id: string; name: string; provider: string; vendor: string; configured: boolean }>; seen: Set<string> }>();
+  const pushPoolModel = (pool: string, m: { id: string; name?: string; provider: string; vendor?: string }) => {
+    const entry = poolModelsMap.get(pool) || {
+      pool,
+      label: cfg.pools?.[pool]?.label || pool,
+      models: [],
+      seen: new Set<string>(),
+    };
+    const bare = m.id.startsWith(m.provider + '/') ? m.id.slice(m.provider.length + 1) : m.id;
+    const key = `${m.provider}|${bare}`;
+    if (entry.seen.has(key)) return;
+    entry.seen.add(key);
+    entry.models.push({
+      id: bare,
+      name: m.name || bare,
+      provider: m.provider,
+      vendor: m.vendor || cfg.pools?.[pool]?.vendor || 'unknown',
+      configured: configuredRoutes.has(key),
+    });
+    poolModelsMap.set(pool, entry);
+  };
+
+  for (const [pool, info] of Object.entries(snapshot?.pools || {})) {
+    for (const m of info.models || []) {
+      if (m?.id && m?.provider) pushPoolModel(pool, m);
+    }
+  }
+  const profileProviders = readProfileProviders(cfg, home);
+  for (const [prov, spec] of Object.entries(profileProviders)) {
+    const pool = poolForProvider(cfg, prov) || prov;
+    for (const m of spec.models || []) {
+      if (m?.id) pushPoolModel(pool, { id: m.id, name: m.name || m.id, provider: prov, vendor: m.vendor });
+    }
+  }
+  const poolModels = [...poolModelsMap.values()].map(({ seen: _s, ...rest }) => rest);
 
   const modelFitness = computeModelRoleFitness(scanSessions(cfg, { home }), cfg);
   return { roles, channels, poolModels, modelFitness, policy: cfg.policy };

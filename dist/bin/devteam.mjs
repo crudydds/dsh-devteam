@@ -3209,7 +3209,7 @@ function discoverDshResources({ home, profile } = {}) {
       ...meta,
       poolId,
       provider: provName,
-      models: pickRepresentativeModels(rawModels, 4)
+      models: pickRepresentativeModels(rawModels, 30)
     });
   }
   const hasDeepseekPool = out.some((p) => p.poolId === "deepseek-api" || p.provider === "deepseek-official");
