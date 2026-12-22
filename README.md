@@ -1,3 +1,9 @@
+ORCA is better
+https://github.com/stablyai/orca
+
+
+
+
 # dsh-devteam — DeepSeek Harness 个人开发者多模型团队与项目驾驶舱插件
 
 > **支持 macOS / Windows / Linux · TypeScript + React TSX 单一 Bundle · 运行态零依赖 · 无需 Python**
